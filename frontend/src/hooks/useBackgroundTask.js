@@ -13,6 +13,9 @@ import { photosAPI } from '../services/api';
  *     setTaskId(response.data.task_id);
  *   }
  */
+// Consecutive network errors tolerated before giving up (e.g. the dev backend reloading)
+const MAX_POLL_FAILURES = 5;
+
 function useBackgroundTask(taskId = null, pollInterval = 1000) {
   const [currentTaskId, setCurrentTaskId] = useState(taskId);
   const [status, setStatus] = useState(null);
@@ -29,6 +32,10 @@ function useBackgroundTask(taskId = null, pollInterval = 1000) {
 
     let mounted = true;
     let interval;
+    let failures = 0;
+    // A new task starts clean: the previous task's result or error is not this one's
+    setResult(null);
+    setError(null);
 
     const checkStatus = async () => {
       try {
@@ -36,6 +43,7 @@ function useBackgroundTask(taskId = null, pollInterval = 1000) {
         
         if (!mounted) return;
 
+        failures = 0;
         const taskData = response.data;
         setStatus(taskData.status);
         setProgress(taskData.progress || 0);
@@ -50,10 +58,16 @@ function useBackgroundTask(taskId = null, pollInterval = 1000) {
           if (interval) clearInterval(interval);
         }
       } catch (err) {
-        // e.g. 404 after a backend restart (tasks live in memory): stop polling
+        // 404 after a backend restart (tasks live in memory) is final; a network blip is not
+        const notFound = err.response?.status === 404;
+        failures += 1;
+        if (!notFound && failures < MAX_POLL_FAILURES) {
+          return;
+        }
         if (interval) clearInterval(interval);
         if (mounted) {
-          setError(err.response?.status === 404 ? 'Task not found (backend restarted?)' : err.message);
+          setStatus(null);
+          setError(notFound ? 'Task not found (backend restarted?)' : err.message);
           console.error('Error checking task status:', err);
         }
       }

@@ -34,7 +34,7 @@ El script crea el entorno virtual `.venv`, sincroniza las dependencias y abre:
 - Backend: <http://localhost:8000> (documentación de la API en `/docs`)
 - Frontend: <http://localhost:3000>
 
-Después, escribe la ruta de una carpeta de fotos, pulsa **Scan Folder** y empieza a revisar. Tienes más detalle en [QUICKSTART.md](QUICKSTART.md) y en la [guía de usuario](docs/USER_GUIDE.md).
+Después, elige una carpeta de fotos con **Browse…** (o escribe su ruta completa), pulsa **Scan Folder** y empieza a revisar. Tienes más detalle en [QUICKSTART.md](QUICKSTART.md) y en la [guía de usuario](docs/USER_GUIDE.md).
 
 ## Estructura de una carpeta de fotos
 

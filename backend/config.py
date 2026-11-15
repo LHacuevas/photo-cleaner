@@ -29,5 +29,15 @@ CORS_ORIGINS = [
 ]
 LOCALHOST_ORIGIN_REGEX = r"http://(localhost|127\.0\.0\.1)(:\d+)?"
 
+# Host names the API answers to (comma-separated). Default: only this machine's loopback names
+# while listening on loopback, which blocks DNS-rebinding attacks from websites; no check when
+# exposed on the LAN (HOST=0.0.0.0), since the machine's own IP/name is then legitimate.
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
+ALLOWED_HOSTS = {
+    host.strip().lower()
+    for host in os.getenv("PHOTO_CLEANER_ALLOWED_HOSTS", "").split(",")
+    if host.strip()
+} or (_LOOPBACK_HOSTS if HOST in ("127.0.0.1", "localhost", "::1") else None)
+
 # Explicit FFmpeg executable; otherwise it is looked up on PATH and in common install folders
 FFMPEG_PATH = os.getenv("PHOTO_CLEANER_FFMPEG") or None

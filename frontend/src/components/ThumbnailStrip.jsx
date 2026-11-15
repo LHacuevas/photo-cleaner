@@ -59,7 +59,7 @@ function ThumbnailStrip({ photos, currentIndex, selectedIds, onSelect, onToggleS
             title={isSelected ? 'Ctrl+Click to deselect' : 'Ctrl+Click to select'}
           >
             <img
-              src={photo.has_thumb ? photosAPI.getFile(photo.id, true) : photosAPI.getFile(photo.id)}
+              src={photosAPI.getFile(photo.id, Boolean(photo.has_thumb), false, photo.phash)}
               alt={photo.filename}
               loading="lazy"
             />

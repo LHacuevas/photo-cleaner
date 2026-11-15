@@ -46,7 +46,9 @@ Para **cerrar** la aplicación, cierra las dos ventanas de consola (backend y fr
 
 En la pantalla de inicio, en el recuadro **Start New Project**:
 
-1. Escribe la ruta de la carpeta de fotos, por ejemplo `C:\Fotos\Vacaciones2024`.
+1. Pulsa **Browse…** y navega hasta la carpeta. Empieza en Imágenes, Escritorio, tu carpeta de usuario y las unidades, y abajo indica cuántas fotos hay en la carpeta abierta. Pulsa **Select this folder**. También puedes escribir o pegar la ruta completa, por ejemplo `C:\Fotos\Vacaciones2024` (sirve la de «Copiar como ruta» del Explorador, con comillas).
+
+   El Explorador muestra algunas carpetas traducidas: «Imatges» o «Imágenes» es en realidad `C:\Users\<tu usuario>\Pictures`. Un nombre suelto como `Imatges` no es una ruta completa y se rechaza.
 2. Marca **Include subfolders** si quieres incluir también las fotos de sus subcarpetas (a cualquier profundidad).
 3. Pulsa **Scan Folder** (o `Intro`).
 

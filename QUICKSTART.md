@@ -22,7 +22,7 @@ Para comprobar que todo está bien, abre <http://localhost:8000/api/health>. Deb
 
 ## 3. Primer uso
 
-1. Escribe la ruta de una carpeta de fotos, por ejemplo `C:\Fotos\Vacaciones2024`.
+1. Pulsa **Browse…** y elige la carpeta de fotos, o escribe su ruta completa, por ejemplo `C:\Fotos\Vacaciones2024`.
 2. Marca **Include subfolders** si quieres incluir sus subcarpetas.
 3. Pulsa **Scan Folder**. Las fotos aparecen enseguida; la fecha, la cámara y la detección de duplicados se calculan en segundo plano.
 4. En la galería, pulsa **Generate Thumbnails**. Con archivos grandes, conviene generar también las versiones web (botón del monitor) para navegar con fluidez.
@@ -50,6 +50,7 @@ npm start
 | --- | --- |
 | `/api/health` dice `"ffmpeg": "missing"` | Instala FFmpeg o configura `PHOTO_CLEANER_FFMPEG` en `backend/.env` |
 | No aparecen fechas ni cámara tras escanear | El análisis sigue en segundo plano; vuelve a abrir la foto en unos segundos |
+| «Cannot connect to the backend» (o «Network Error») | El backend no está en marcha. Arranca `start.bat` y deja abierta la ventana «Photo Cleaner Backend»; si se cerró, mira el error que mostraba |
 | Puerto 8000 ocupado | Cambia `PHOTO_CLEANER_PORT` en `backend/.env` **y** crea `frontend/.env.local` con `VITE_API_URL=http://localhost:<puerto>/api` para que el frontend lo encuentre |
 | Puerto 3000 ocupado | Vite elige automáticamente otro puerto libre; mira la ventana del frontend |
 | Has borrado fotos a mano en el explorador | Vuelve a escanear la carpeta: las fotos que ya no existen desaparecen del índice |

@@ -30,7 +30,11 @@ def _search_places(query: str) -> tuple:
     params = urllib.parse.urlencode({"q": query, "format": "jsonv2", "limit": MAX_RESULTS})
     request = urllib.request.Request(f"{NOMINATIM_URL}?{params}", headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=10) as response:
-        return tuple(json.loads(response.read().decode("utf-8")))
+        data = json.loads(response.read().decode("utf-8"))
+    if not isinstance(data, list):
+        # e.g. an error object instead of results: not cached, reported as 502
+        raise ValueError(f"unexpected Nominatim response: {str(data)[:200]}")
+    return tuple(data)
 
 
 @router.get("/search")
@@ -44,12 +48,15 @@ def search_places(q: str = Query(..., min_length=2, max_length=200)):
 
     places = []
     for result in results:
-        south, north, west, east = (float(value) for value in result["boundingbox"])
-        places.append({
-            "name": result.get("display_name", ""),
-            "latitude": float(result["lat"]),
-            "longitude": float(result["lon"]),
-            "bbox": {"south": south, "north": north, "west": west, "east": east},
-        })
+        try:
+            south, north, west, east = (float(value) for value in result["boundingbox"])
+            places.append({
+                "name": result.get("display_name", ""),
+                "latitude": float(result["lat"]),
+                "longitude": float(result["lon"]),
+                "bbox": {"south": south, "north": north, "west": west, "east": east},
+            })
+        except (KeyError, TypeError, ValueError, AttributeError):
+            logger.warning(f"Skipping malformed place search result: {str(result)[:200]}")
 
     return {"total": len(places), "places": places}

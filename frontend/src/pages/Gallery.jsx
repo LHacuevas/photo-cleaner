@@ -56,6 +56,9 @@ function Gallery() {
   const [photoDetails, setPhotoDetails] = useState(null);
   const loadRequestRef = useRef(0);
   const appliedFocusRef = useRef(null);
+  // Photos removed from the list while a load is in flight: the load must not bring them back
+  const removedDuringLoadRef = useRef(new Set());
+  const transformInFlightRef = useRef(false);
 
   const {
     taskId,
@@ -76,13 +79,15 @@ function Gallery() {
     : currentSummary;
   const isShowingWebVersion = Boolean(currentPhoto?.has_web && showWebVersion);
   const mainPhotoSrc = currentPhoto
-    ? `${photosAPI.getFile(currentPhoto.id, false, isShowingWebVersion)}&rev=${imageRevision}`
+    ? `${photosAPI.getFile(currentPhoto.id, false, isShowingWebVersion, currentPhoto.phash)}&rev=${imageRevision}`
     : '';
 
   // Loads every page of the folder. `progressive` shows each page as it arrives (first load);
   // reloads swap the list only once complete so the current position is kept.
   const loadPhotos = useCallback(async ({ progressive = false } = {}) => {
     const requestId = ++loadRequestRef.current;
+    removedDuringLoadRef.current = new Set();
+    const withoutRemoved = (list) => list.filter((photo) => !removedDuringLoadRef.current.has(photo.id));
     try {
       setLoading(true);
       let loaded = [];
@@ -100,7 +105,7 @@ function Gallery() {
         loaded = loaded.concat(page);
 
         if (progressive) {
-          setPhotos(loaded);
+          setPhotos(withoutRemoved(loaded));
           setLoading(false);
         }
         if (page.length === 0) {
@@ -108,9 +113,15 @@ function Gallery() {
         }
       }
 
+      if (removedDuringLoadRef.current.size > 0) {
+        // Pages are fetched by offset: a removal shifted the later pages, so a photo
+        // may have been skipped. Load again (the list is replaced once complete).
+        loadPhotos();
+        return;
+      }
       setPhotos(loaded);
-      setCurrentIndex((prev) => Math.min(prev, Math.max(0, loaded.length - 1)));
-      setSelectedIds(new Set());
+      const loadedIds = new Set(loaded.map((photo) => photo.id));
+      setSelectedIds((prev) => new Set([...prev].filter((id) => loadedIds.has(id))));
     } catch (error) {
       console.error('Error loading photos:', error);
       toast.error(apiErrorMessage(error, 'Error loading photos'));
@@ -120,6 +131,19 @@ function Gallery() {
       }
     }
   }, [folderId, filterQuery, toast]);
+
+  // Removes photos from the list (functional update: concurrent actions don't undo each other)
+  const removeFromList = useCallback((ids) => {
+    const removed = new Set(ids);
+    removed.forEach((id) => removedDuringLoadRef.current.add(id));
+    setPhotos((prev) => prev.filter((photo) => !removed.has(photo.id)));
+    setSelectedIds((prev) => new Set([...prev].filter((id) => !removed.has(id))));
+  }, []);
+
+  // Keep the position valid whenever the list shrinks
+  useEffect(() => {
+    setCurrentIndex((prev) => Math.min(prev, Math.max(0, photos.length - 1)));
+  }, [photos.length]);
 
   const loadFolderStats = useCallback(async () => {
     try {
@@ -132,6 +156,7 @@ function Gallery() {
 
   useEffect(() => {
     setCurrentIndex(0); // a different folder or filter is a different list
+    setSelectedIds(new Set());
     loadPhotos({ progressive: true });
     loadFolderStats();
   }, [loadPhotos, loadFolderStats]);
@@ -169,10 +194,13 @@ function Gallery() {
     };
   }, [currentSummary?.id, imageRevision]);
 
+  // Each task result is handled once, not again whenever the filter (and so loadPhotos) changes
+  const handledResultRef = useRef(null);
   useEffect(() => {
-    if (!backgroundTaskResult) {
+    if (!backgroundTaskResult || handledResultRef.current === backgroundTaskResult) {
       return;
     }
+    handledResultRef.current = backgroundTaskResult;
 
     loadPhotos();
     loadFolderStats();
@@ -229,6 +257,18 @@ function Gallery() {
     setSelectedIds(new Set());
   };
 
+  // A batch answers 200 even when some photos failed: report it and only apply the rest
+  const splitBatchResult = (data, ids) => {
+    const failed = new Set(data.failed_ids || []);
+    const succeeded = new Set([...ids].filter((id) => !failed.has(id)));
+    if (failed.size > 0) {
+      toast.error(data.message);
+    } else {
+      toast.success(data.message);
+    }
+    return { failed, succeeded };
+  };
+
   const handleBatchFavorite = async () => {
     if (selectedIds.size === 0) {
       return;
@@ -237,11 +277,11 @@ function Gallery() {
     try {
       setBatchLoading(true);
       const response = await photosAPI.batchOperation('favorite', Array.from(selectedIds));
-      toast.success(response.data.message);
+      const { failed, succeeded } = splitBatchResult(response.data, selectedIds);
       setPhotos((prev) => prev.map((photo) => (
-        selectedIds.has(photo.id) ? { ...photo, is_favorite: true } : photo
+        succeeded.has(photo.id) ? { ...photo, is_favorite: true } : photo
       )));
-      setSelectedIds(new Set());
+      setSelectedIds(failed); // failed photos stay selected so they can be retried
     } catch (error) {
       console.error('Error in batch favorite:', error);
       toast.error(apiErrorMessage(error, 'Error marking favorites'));
@@ -262,11 +302,8 @@ function Gallery() {
     try {
       setBatchLoading(true);
       const response = await photosAPI.batchOperation('delete', Array.from(selectedIds));
-      toast.success(response.data.message);
-      const updated = photos.filter((photo) => !selectedIds.has(photo.id));
-      setPhotos(updated);
-      setSelectedIds(new Set());
-      setCurrentIndex((prev) => Math.min(prev, Math.max(0, updated.length - 1)));
+      const { succeeded } = splitBatchResult(response.data, selectedIds);
+      removeFromList(succeeded); // failed photos stay listed and selected
       loadFolderStats();
     } catch (error) {
       console.error('Error in batch delete:', error);
@@ -289,10 +326,7 @@ function Gallery() {
       const photo = photos[currentIndex];
       const response = await photosAPI.toggleFavorite(photo.id);
       if (favoritesOnly && !response.data.is_favorite) {
-        // No longer matches the "favorites only" view
-        const updated = photos.filter((item) => item.id !== photo.id);
-        setPhotos(updated);
-        setCurrentIndex((prev) => Math.min(prev, Math.max(0, updated.length - 1)));
+        removeFromList([photo.id]); // no longer matches the "favorites only" view
         return;
       }
       setPhotos((prev) => prev.map((item) => (
@@ -308,9 +342,7 @@ function Gallery() {
     try {
       const photo = photos[currentIndex];
       await photosAPI.delete(photo.id);
-      const updated = photos.filter((_, index) => index !== currentIndex);
-      setPhotos(updated);
-      setCurrentIndex((prev) => Math.min(prev, Math.max(0, updated.length - 1)));
+      removeFromList([photo.id]);
       setDeleteNotice({
         photoId: photo.id,
         filename: photo.filename
@@ -339,6 +371,11 @@ function Gallery() {
   };
 
   const transformCurrentPhoto = async (request, errorMessage) => {
+    // One at a time: two concurrent rotations of the same file could lose one of them
+    if (transformInFlightRef.current) {
+      return;
+    }
+    transformInFlightRef.current = true;
     try {
       setRotationLoading(true);
       const photo = photos[currentIndex];
@@ -350,6 +387,7 @@ function Gallery() {
       console.error(errorMessage, error);
       toast.error(apiErrorMessage(error, errorMessage));
     } finally {
+      transformInFlightRef.current = false;
       setRotationLoading(false);
     }
   };
@@ -405,7 +443,8 @@ function Gallery() {
 
   // The listener is registered once and always calls the latest handlers
   const keyHandlersRef = useRef(null);
-  keyHandlersRef.current = {
+  // No shortcuts while the list is loading or empty: they would act on photos not on screen
+  keyHandlersRef.current = loading || photos.length === 0 ? null : {
     ArrowRight: handleNext,
     ArrowLeft: handlePrevious,
     f: handleToggleFavorite,
@@ -419,11 +458,20 @@ function Gallery() {
 
   useEffect(() => {
     const handleKeyPress = (event) => {
-      if (event.target.closest?.('input, textarea') || document.querySelector('.keyboard-shortcuts-overlay')) {
+      if (event.target.closest?.('input, textarea, select, [contenteditable="true"]')
+          || document.querySelector('.keyboard-shortcuts-overlay')) {
+        return;
+      }
+      // Ctrl+D, Ctrl+R, Ctrl+F... are browser shortcuts: they must not delete, rotate or favorite
+      if (event.ctrlKey || event.altKey || event.metaKey) {
         return;
       }
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-      keyHandlersRef.current[key]?.();
+      // Holding a key down must not delete or rotate photo after photo
+      if (event.repeat && !['ArrowLeft', 'ArrowRight'].includes(key)) {
+        return;
+      }
+      keyHandlersRef.current?.[key]?.();
     };
 
     window.addEventListener('keydown', handleKeyPress);
@@ -442,6 +490,15 @@ function Gallery() {
   if (photos.length === 0) {
     return (
       <div className="gallery-empty">
+        {deleteNotice && (
+          // The viewer (and its Undo) is gone once the last photo was deleted
+          <div className="gallery-empty-undo">
+            <span>Moved {deleteNotice.filename} to cancellate</span>
+            <button className="btn btn-secondary" onClick={handleUndoDelete}>
+              Undo
+            </button>
+          </div>
+        )}
         <h2>No Photos Found</h2>
         {positionFilter || favoritesOnly ? (
           <>

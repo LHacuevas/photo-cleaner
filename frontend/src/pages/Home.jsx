@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Folder, Image, Star, Trash2, Loader } from 'lucide-react';
+import { Folder, FolderOpen, Image, Star, Trash2, Loader } from 'lucide-react';
 import { apiErrorMessage, foldersAPI } from '../services/api';
 import { useToast } from '../components/Toast';
+import FolderBrowser from '../components/FolderBrowser';
 import './Home.css';
 
 function Home() {
@@ -13,24 +14,29 @@ function Home() {
   const [folders, setFolders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
 
   useEffect(() => {
+    const loadFolders = async () => {
+      try {
+        setLoading(true);
+        const response = await foldersAPI.list();
+        setFolders(response.data);
+      } catch (error) {
+        console.error('Error loading folders:', error);
+        // Usually the backend is not running: say so right away, not on the first scan
+        toast.error(apiErrorMessage(error, 'Error loading projects'));
+      } finally {
+        setLoading(false);
+      }
+    };
     loadFolders();
-  }, []);
-
-  const loadFolders = async () => {
-    try {
-      setLoading(true);
-      const response = await foldersAPI.list();
-      setFolders(response.data);
-    } catch (error) {
-      console.error('Error loading folders:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [toast]);
 
   const handleScanFolder = async () => {
+    if (scanning) {
+      return; // Enter pressed again while a scan is running
+    }
     if (!folderPath.trim()) {
       toast.info('Enter a folder path');
       return;
@@ -92,6 +98,14 @@ function Home() {
               onKeyDown={(e) => e.key === 'Enter' && handleScanFolder()}
             />
             <button
+              className="btn btn-secondary"
+              onClick={() => setBrowsing(true)}
+              disabled={scanning}
+            >
+              <FolderOpen size={20} />
+              Browse…
+            </button>
+            <button
               className="btn btn-primary"
               onClick={handleScanFolder}
               disabled={scanning}
@@ -118,6 +132,17 @@ function Home() {
             💡 The app will create subfolders: thumbs, web, cancellate (deleted), preferite (favorites)
           </p>
         </div>
+
+        {browsing && (
+          <FolderBrowser
+            initialPath={folderPath}
+            onClose={() => setBrowsing(false)}
+            onSelect={(path) => {
+              setFolderPath(path);
+              setBrowsing(false);
+            }}
+          />
+        )}
 
         {loading ? (
           <div className="loading-state">

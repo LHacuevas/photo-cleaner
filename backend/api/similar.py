@@ -2,7 +2,7 @@
 Similar Photos API - Detect duplicates and similar photos using perceptual hashing
 """
 
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from typing import List
@@ -112,7 +112,7 @@ def analyze_similar_photos(folder_id: int):
 @router.post("/group/{folder_id}")
 def group_similar_photos(
     folder_id: int,
-    threshold: int = 5,
+    threshold: int = Query(5, ge=0, le=64),
     db: Session = Depends(get_db)
 ):
     """
@@ -277,6 +277,7 @@ def get_group_details(group_id: int, db: Session = Depends(get_db)):
                     "height": p.height,
                     "size": p.size,
                     "has_web": p.has_web,
+                    "phash": p.phash,
                     "date_taken": p.date_taken.isoformat() if p.date_taken else None,
                     "is_favorite": p.is_favorite,
                     "is_deleted": p.is_deleted,
@@ -334,10 +335,26 @@ def select_best_photo(
                 Photo.is_deleted == False
             ).all()
             
-            # Same non-destructive move as the regular delete (original + thumbs/web/preferite)
+            # Same non-destructive move as the regular delete (original + thumbs/web/preferite).
+            # Each move either completes or is undone, so the ones that worked are committed
+            # even if another fails; the group then stays pending so it can be finished later.
+            failed = []
             for photo in photos_to_delete:
-                move_photo_variants(photo, True)
-                deleted_count += 1
+                try:
+                    move_photo_variants(photo, True)
+                    deleted_count += 1
+                except Exception as e:
+                    logger.error(f"Error deleting {photo.filename} from group {group_id}: {e}")
+                    failed.append(photo.filename)
+
+            if failed:
+                group.is_reviewed = False
+                group.selected_photo_id = None
+                db.commit()
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Deleted {deleted_count}, could not delete: {', '.join(failed)}"
+                )
         
         db.commit()
         

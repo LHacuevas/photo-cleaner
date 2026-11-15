@@ -9,10 +9,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Optional
 
+from sqlalchemy import func, update
+
 from database import SessionLocal, Photo
 from utils.image_processing import ImageProcessor
 from utils.photo_files import get_original_path
-from utils.task_queue import task_queue, FINISHED_STATUSES
+from utils.task_queue import task_queue
 
 logger = logging.getLogger(__name__)
 
@@ -33,19 +35,18 @@ def _analyze_file(path: Path) -> dict:
     }
 
 
-def _apply_analysis(photo: Photo, data: dict):
+def _analysis_values(data: dict) -> dict:
+    values = {}
     info = data["info"]
     if info:
-        photo.width = info["width"]
-        photo.height = info["height"]
-        photo.format = info["format"]
-        photo.size = info["size"]
+        values.update(width=info["width"], height=info["height"], format=info["format"], size=info["size"])
 
-    for field, value in data["exif"].items():
-        setattr(photo, field, value)
+    values.update(data["exif"])
 
-    photo.phash = data["hashes"]["phash"]
-    photo.dhash = data["hashes"]["dhash"]
+    # A rotate/flip during the analysis already stored the hashes of the new orientation
+    values["phash"] = func.coalesce(Photo.phash, data["hashes"]["phash"])
+    values["dhash"] = func.coalesce(Photo.dhash, data["hashes"]["dhash"])
+    return values
 
 
 def analyze_folder(folder_id: int, task=None) -> dict:
@@ -59,16 +60,18 @@ def analyze_folder(folder_id: int, task=None) -> dict:
         ).all()
 
         # Resolve paths up front: ORM objects must not be touched from worker threads
-        jobs = [(photo, get_original_path(photo)) for photo in photos]
+        jobs = [(photo.id, get_original_path(photo)) for photo in photos]
         analyzed = 0
 
         with ThreadPoolExecutor(max_workers=ANALYSIS_WORKERS) as pool:
-            futures = {pool.submit(_analyze_file, path): photo for photo, path in jobs}
+            futures = {pool.submit(_analyze_file, path): photo_id for photo_id, path in jobs}
 
             for done, future in enumerate(as_completed(futures), 1):
-                photo = futures[future]
-                _apply_analysis(photo, future.result())
-                if photo.phash:
+                data = future.result()
+                # A per-row UPDATE, not ORM objects: a rescan may delete rows meanwhile, and
+                # an ORM flush would then fail (StaleDataError) and lose the whole batch
+                db.execute(update(Photo).where(Photo.id == futures[future]).values(**_analysis_values(data)))
+                if data["hashes"]["phash"]:
                     analyzed += 1
 
                 if done % 100 == 0:
@@ -100,8 +103,8 @@ def enqueue_folder_analysis(folder_id: int) -> Optional[str]:
     with _folder_tasks_lock:
         running_id = _folder_tasks.get(folder_id)
         running = task_queue.get_task(running_id) if running_id else None
-        if running and running.status not in FINISHED_STATUSES:
-            return running_id
+        if running and not running.done.is_set():
+            return running_id  # also while a cancelled analysis is still winding down
 
         db = SessionLocal()
         try:

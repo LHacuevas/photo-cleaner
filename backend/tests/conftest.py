@@ -10,6 +10,8 @@ from pathlib import Path
 # Must be set before `database` is imported anywhere, so the engine points at the temp DB
 _DB_DIR = tempfile.mkdtemp(prefix="photo-cleaner-tests-")
 os.environ["PHOTO_CLEANER_DATABASE_URL"] = f"sqlite:///{Path(_DB_DIR) / 'test.db'}"
+# TestClient sends "Host: testserver"
+os.environ["PHOTO_CLEANER_ALLOWED_HOSTS"] = "testserver,localhost,127.0.0.1"
 
 import piexif
 import pytest

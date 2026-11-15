@@ -19,7 +19,7 @@ function photoPopup(location, onOpen) {
   container.className = 'map-popup';
 
   const image = document.createElement('img');
-  image.src = location.has_thumb ? photosAPI.getFile(location.id, true) : photosAPI.getFile(location.id);
+  image.src = photosAPI.getFile(location.id, Boolean(location.has_thumb), false, location.phash);
   image.alt = location.filename;
   container.appendChild(image);
 

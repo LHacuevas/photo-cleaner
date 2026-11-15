@@ -4,6 +4,7 @@ Main FastAPI application
 """
 
 from contextlib import asynccontextmanager
+import re
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,6 +19,8 @@ from database import init_db, engine
 from middleware import (
     global_exception_handler,
     validation_exception_handler,
+    CatchAllMiddleware,
+    LocalRequestGuard,
     LoggingMiddleware,
 )
 from utils.image_processing import ImageProcessor
@@ -47,7 +50,8 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# Add middleware
+# Middleware: the last one added is the outermost
+app.add_middleware(CatchAllMiddleware)  # inside CORS, so a 500 still carries CORS headers
 app.add_middleware(LoggingMiddleware)
 
 # CORS - Allow the local frontend to connect (any port unless PHOTO_CLEANER_CORS_ORIGINS is set)
@@ -59,6 +63,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def _origin_allowed(origin: str) -> bool:
+    if config.CORS_ORIGINS:
+        return origin in config.CORS_ORIGINS
+    return re.fullmatch(config.LOCALHOST_ORIGIN_REGEX, origin) is not None
+
+
+# Outermost: other websites must not be able to delete/move photos through the browser
+app.add_middleware(LocalRequestGuard, origin_allowed=_origin_allowed, allowed_hosts=config.ALLOWED_HOSTS)
 
 # Exception handlers
 app.add_exception_handler(Exception, global_exception_handler)

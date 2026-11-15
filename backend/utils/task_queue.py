@@ -47,6 +47,8 @@ class Task:
         self.created_at = datetime.now(timezone.utc)
         self.started_at = None
         self.completed_at = None
+        # Set once the function has really returned: a cancelled task may still be finishing
+        self.done = threading.Event()
 
     @property
     def is_cancelled(self) -> bool:
@@ -100,10 +102,11 @@ class BackgroundTaskQueue:
 
     def _run_task(self, task: Task):
         """Run a task in a worker thread (internal)"""
-        if task.is_cancelled:
-            return
-
-        task.status = TaskStatus.RUNNING
+        with self._lock:  # same lock as cancel_task: a cancel is never overwritten by RUNNING
+            if task.is_cancelled:
+                task.done.set()
+                return
+            task.status = TaskStatus.RUNNING
         task.started_at = datetime.now(timezone.utc)
 
         try:
@@ -128,6 +131,7 @@ class BackgroundTaskQueue:
 
         finally:
             task.completed_at = datetime.now(timezone.utc)
+            task.done.set()
 
     def get_task(self, task_id: str) -> Optional[Task]:
         """Get task by ID"""
@@ -143,12 +147,11 @@ class BackgroundTaskQueue:
         Cancel a task: pending tasks never start, running tasks stop at
         their next `task.is_cancelled` check.
         """
-        task = self.get_task(task_id)
-
-        if not task or task.status in FINISHED_STATUSES:
-            return False
-
-        task.status = TaskStatus.CANCELLED
+        with self._lock:
+            task = self.get_task(task_id)
+            if not task or task.status in FINISHED_STATUSES:
+                return False
+            task.status = TaskStatus.CANCELLED
         logger.info(f"Task cancelled: {task.name} (ID: {task.id})")
 
         return True
@@ -164,7 +167,7 @@ class BackgroundTaskQueue:
 
     def _cleanup_old_tasks(self):
         """Forget the oldest finished tasks beyond `keep_last_n` (caller holds the lock)"""
-        finished = [t for t in self.tasks.values() if t.status in FINISHED_STATUSES]
+        finished = [t for t in self.tasks.values() if t.done.is_set()]
         excess = len(finished) - self.keep_last_n
         if excess <= 0:
             return

@@ -65,7 +65,8 @@ Principios que el código mantiene:
 | `PHOTO_CLEANER_HOST` | `127.0.0.1` | Interfaz de escucha. `0.0.0.0` expone en la LAN una API que lee cualquier carpeta del disco. |
 | `PHOTO_CLEANER_PORT` | `8000` | Puerto de uvicorn. |
 | `PHOTO_CLEANER_DATABASE_URL` | `sqlite:///<backend>/photo_cleaner.db` (ruta absoluta) | URL de SQLAlchemy; la usan también las migraciones. |
-| `PHOTO_CLEANER_CORS_ORIGINS` | vacío | Orígenes permitidos, separados por comas. Si está vacío, se acepta cualquier puerto de `localhost` o `127.0.0.1` (regex `http://(localhost\|127\.0\.0\.1)(:\d+)?`). |
+| `PHOTO_CLEANER_CORS_ORIGINS` | vacío | Orígenes permitidos, separados por comas. Si está vacío, se acepta cualquier puerto de `localhost` o `127.0.0.1` (regex `http://(localhost\|127\.0\.0\.1)(:\d+)?`). `LocalRequestGuard` (en `middleware.py`) rechaza con 403 las peticiones de escritura que traen un `Origin` no permitido: CORS solo oculta la respuesta a otras webs, no impide que la petición se ejecute (CSRF). |
+| `PHOTO_CLEANER_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` si `HOST` es de loopback; sin comprobación si no | Valores de la cabecera `Host` aceptados, separados por comas; cualquier otro recibe 403 (DNS rebinding). |
 | `PHOTO_CLEANER_FFMPEG` | sin definir | Ruta explícita a FFmpeg (ver 5.2). |
 
 En el frontend, `VITE_API_URL` (variable de Vite) define la URL base de la API; por defecto es `http://localhost:8000/api`.
@@ -255,7 +256,8 @@ Base `http://localhost:8000`. Todas las respuestas son JSON salvo `GET /api/phot
 
 | Método | Ruta | Parámetros / cuerpo | Respuesta | Códigos |
 | --- | --- | --- | --- | --- |
-| POST | `/scan` | `{path: str, recursive: bool = false}` | `{folder_id, name, path, total_photos, new_photos, removed_photos, subfolders_created, analysis_task_id}` (`analysis_task_id` es `null` si no hay nada que analizar) | 400 si la carpeta no existe |
+| POST | `/scan` | `{path: str, recursive: bool = false}` | `{folder_id, name, path, total_photos, new_photos, removed_photos, subfolders_created, analysis_task_id}` (`analysis_task_id` es `null` si no hay nada que analizar). Antes se limpia la ruta: espacios y comillas («Copiar como ruta»), `~` y `%VARIABLES%` | 400 si la ruta no es absoluta o la carpeta no existe |
+| GET | `/browse` | `path` (opcional) | Selector de carpetas del frontend. Sin `path`: `{path: null, parent: null, roots: [{name, path}], folders: [], image_count: 0}`, con Pictures, OneDrive Pictures, Desktop y Home (si existen) y las unidades. Con `path`: `{path, parent, roots: [], folders: [{name, path}], image_count}`; `folders` son las subcarpetas visibles (sin ocultas o de sistema, ni las que empiezan por `.`/`$`, ni las de trabajo), ordenadas sin distinguir mayúsculas; `parent` es `null` en la raíz de una unidad; `image_count` cuenta las imágenes directas | 400 si la ruta no es absoluta o no existe; 403 sin permiso |
 | GET | `/stats/{folder_id}` | — | `{id, name, path, total_photos, favorites_count, deleted_count, thumbs_count, web_count, has_thumbs, has_web}`, contado al vuelo sobre las fotos **no borradas** (salvo `deleted_count`); `has_thumbs = thumbs_count == total_photos` | 404 |
 | GET | `/list` | — | `[{id, name, path, total_photos, favorites_count, deleted_count, created_at, last_scanned}]`, con recuentos al vuelo (`total_photos` y `favorites_count` sobre fotos no borradas) | — |
 

@@ -4,11 +4,21 @@ Filesystem layout of a photo and its derivatives (thumbs, web, preferite, cancel
 
 from pathlib import Path
 from typing import Optional
+import logging
+import os
 import shutil
+
+from sqlalchemy.orm import object_session
 
 from database import Photo
 from utils.file_times import copy_file_times
 from utils.image_processing import ImageProcessor
+
+logger = logging.getLogger(__name__)
+
+
+class PhotoFileConflict(Exception):
+    """The destination of a delete/restore is taken by another file: moving would overwrite it."""
 
 
 def get_folder_root(photo: Photo) -> Path:
@@ -44,27 +54,62 @@ def _ensure_variant_folders(root: Path):
         (root / subfolder).mkdir(parents=True, exist_ok=True)
 
 
-def _move_if_exists(source: Path, destination: Path):
-    if not source.exists():
-        return False
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(source), str(destination))
-    return True
-
-
 def refresh_photo_file_state(photo: Photo):
     photo.filepath = str(get_original_path(photo))
     photo.has_thumb = get_thumb_path(photo).exists()
     photo.has_web = get_web_path(photo).exists()
 
 
-def move_photo_variants(photo: Photo, target_deleted: bool):
-    """Move the original and all its derivatives in or out of cancellate/ (non-destructive delete/restore)."""
-    source_deleted = photo.is_deleted
-    _ensure_variant_folders(_get_base(photo, target_deleted))
+def _move_file(source: Path, destination: Path):
+    # os.replace, not shutil.move: always on the same disk (cancellate/ is inside the folder),
+    # and if the file is locked it fails cleanly instead of leaving a copy behind
+    os.replace(source, destination)
 
-    for get_path in (get_original_path, get_thumb_path, get_web_path, get_favorite_path):
-        _move_if_exists(get_path(photo, deleted=source_deleted), get_path(photo, deleted=target_deleted))
+
+def _path_taken_by_other_photo(photo: Photo, path: Path) -> bool:
+    session = object_session(photo)
+    if session is None:
+        return False
+    return session.query(Photo.id).filter(Photo.filepath == str(path), Photo.id != photo.id).first() is not None
+
+
+def move_photo_variants(photo: Photo, target_deleted: bool):
+    """
+    Move the original and all its derivatives in or out of cancellate/ (non-destructive delete/restore).
+
+    Never overwrites another photo: if the original's destination already exists (e.g. a
+    new photo with the same name was added after this one was deleted) PhotoFileConflict
+    is raised before anything moves. If a move fails halfway, the files already moved are
+    put back, so the disk keeps matching the database.
+    """
+    source_deleted = photo.is_deleted
+    if source_deleted == target_deleted:
+        refresh_photo_file_state(photo)
+        return
+
+    moves = [
+        (get_path(photo, deleted=source_deleted), get_path(photo, deleted=target_deleted))
+        for get_path in (get_original_path, get_thumb_path, get_web_path, get_favorite_path)
+    ]
+    original_destination = moves[0][1]
+    if original_destination.exists() or _path_taken_by_other_photo(photo, original_destination):
+        raise PhotoFileConflict(f"{original_destination} already exists")
+
+    _ensure_variant_folders(_get_base(photo, target_deleted))
+    done = []
+    try:
+        for source, destination in moves:
+            if source.exists():
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                _move_file(source, destination)
+                done.append((source, destination))
+    except Exception:
+        for source, destination in reversed(done):
+            try:
+                _move_file(destination, source)
+            except Exception:
+                logger.exception(f"Could not move {destination} back to {source}")
+        raise
 
     photo.is_deleted = target_deleted
     refresh_photo_file_state(photo)

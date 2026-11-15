@@ -78,7 +78,20 @@ Al escribir la guía de usuario y la especificación técnica, dos agentes leyer
 - [ ] Endpoints de metadatos (búsqueda por cámara/fecha, por mes) y cancelación de tareas sin interfaz.
 - [ ] Columnas `folders.favorites_count/deleted_count` sin uso (los recuentos se calculan al vuelo): eliminarlas con una migración.
 - [ ] Fotos cuyo análisis falla se reintentan en cada análisis: marcarlas para no repetir.
-- [ ] Cancelar un análisis permite lanzar otro de la misma carpeta antes de que el primero se detenga.
+- [x] Cancelar un análisis permite lanzar otro de la misma carpeta antes de que el primero se detenga (corregido el 2026-11-15: `Task.done`).
+
+### Revisión de errores (2026-11-15) — corregido
+
+Tres agentes revisaron API, núcleo y frontend. Corregidos, con 17 tests nuevos (184 en total):
+
+- [x] Borrar/restaurar nunca sobrescribe otra foto con el mismo nombre (409) y deshace los movimientos si uno falla; reescanear repara una foto que está en la otra ubicación en vez de olvidarla.
+- [x] Rotar JPEG cambia solo los 2 bytes de la orientación (antes piexif reescribía todo el EXIF: orden de bytes, MakerNotes, etiquetas desconocidas). Las versiones web rotadas conservan EXIF e ICC.
+- [x] Seguridad: otras webs no pueden borrar o mover fotos a través del navegador (CSRF) ni usar DNS rebinding (`LocalRequestGuard`). Los 500 llevan cabeceras CORS.
+- [x] EXIF: un racional 0/0 ya no borra todos los metadatos; TIFF: metadatos extraídos y conservados al rotar; TIFF de 16 bits sin miniaturas blancas; PNG/WebP con orientación EXIF bien girados; ICC en derivados de HEIC/TIFF.
+- [x] FFmpeg: salida a archivo temporal, UTF-8, timeout, `-nostdin`; nombres con `%` funcionan.
+- [x] Interfaz: Ctrl+D/R/F ya no borran, rotan ni marcan favoritas; «Delete Others» de Compare ya no puede borrar un grupo entero; el checkbox de Compare funciona; Undo visible tras borrar la última foto; imágenes con la orientación nueva tras rotar (URL versionada con el `phash`); fallos parciales de lotes se informan.
+- [ ] Gallery sigue solo una tarea en segundo plano: si lanzas versiones web mientras se generan miniaturas, no se refresca al acabar las miniaturas.
+- [ ] `ruff check` sin opciones (ruff 0.16) muestra ~150 avisos de estilo; el comando documentado (`--select F,E9`) está limpio. Valorar un `ruff.toml`.
 
 ## Fase 4 — Tests y CI
 

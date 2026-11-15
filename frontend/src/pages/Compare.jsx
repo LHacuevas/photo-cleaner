@@ -19,7 +19,9 @@ function Compare() {
   const [photoVersions, setPhotoVersions] = useState({});
   const [analysisProgress, setAnalysisProgress] = useState(null);
 
-  const loadGroups = useCallback(async () => {
+  // `isCancelled` stops a load whose page was left (or that StrictMode discarded): two loads
+  // regrouping at once would each delete the other's groups
+  const loadGroups = useCallback(async (isCancelled = () => false) => {
     const fetchPendingGroups = async () => {
       const groupsResponse = await similarAPI.getGroups(folderId, true);
       const detailResponses = await Promise.all(
@@ -44,6 +46,9 @@ function Compare() {
 
       for (;;) {
         const { data: task } = await photosAPI.getTaskStatus(taskId);
+        if (isCancelled()) {
+          return;
+        }
         setAnalysisProgress(task.progress);
         if (['completed', 'failed', 'cancelled'].includes(task.status)) {
           return;
@@ -55,29 +60,56 @@ function Compare() {
     try {
       setLoading(true);
       let nextGroups = await fetchPendingGroups();
+      if (isCancelled()) {
+        return;
+      }
       if (nextGroups.length === 0) {
         await waitForAnalysis();
+        if (isCancelled()) {
+          return;
+        }
         await similarAPI.group(folderId);
         nextGroups = await fetchPendingGroups();
+        if (isCancelled()) {
+          return;
+        }
       }
       setGroups(nextGroups);
       setCurrentGroupIdx(0);
       setSelectedPhotos([]);
       setPhotoVersions({});
     } catch (error) {
+      if (isCancelled()) {
+        return;
+      }
       console.error('Error loading groups:', error);
       toast.error(apiErrorMessage(error, 'Error loading similar photos'));
     } finally {
-      setLoading(false);
-      setAnalysisProgress(null);
+      if (!isCancelled()) {
+        setLoading(false);
+        setAnalysisProgress(null);
+      }
     }
   }, [folderId, toast]);
 
   useEffect(() => {
-    loadGroups();
+    let cancelled = false;
+    loadGroups(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [loadGroups]);
 
   const currentGroup = groups[currentGroupIdx];
+  // Only photos on screen count: a selection must never leak into another group
+  const selectedInGroup = currentGroup
+    ? currentGroup.photos.filter((photo) => selectedPhotos.includes(photo.id)).map((photo) => photo.id)
+    : [];
+
+  const goToGroup = (index) => {
+    setCurrentGroupIdx(Math.max(0, Math.min(groups.length - 1, index)));
+    setSelectedPhotos([]);
+  };
 
   const isPhotoUsingWeb = (photo) => Boolean(photo.has_web && photoVersions[photo.id]);
 
@@ -119,8 +151,7 @@ function Compare() {
 
   const moveToNextGroup = () => {
     if (currentGroupIdx < groups.length - 1) {
-      setCurrentGroupIdx((prev) => prev + 1);
-      setSelectedPhotos([]);
+      goToGroup(currentGroupIdx + 1);
       return;
     }
 
@@ -129,17 +160,17 @@ function Compare() {
   };
 
   const handleDeleteSelected = async () => {
-    if (selectedPhotos.length === 0) {
+    if (selectedInGroup.length === 0) {
       toast.info('Select at least one photo to delete');
       return;
     }
 
-    if (!window.confirm(`Delete ${selectedPhotos.length} selected photo(s)?`)) {
+    if (!window.confirm(`Delete ${selectedInGroup.length} selected photo(s)?`)) {
       return;
     }
 
     try {
-      await Promise.all(selectedPhotos.map((photoId) => photosAPI.delete(photoId)));
+      await Promise.all(selectedInGroup.map((photoId) => photosAPI.delete(photoId)));
       await similarAPI.skipGroup(currentGroup.id);
       moveToNextGroup();
     } catch (error) {
@@ -149,8 +180,13 @@ function Compare() {
   };
 
   const handleDeleteOthers = async () => {
+    if (selectedInGroup.length === 0) {
+      toast.info('Select the photo(s) to keep first');
+      return;
+    }
+
     const othersToDelete = currentGroup.photos
-      .filter((photo) => !selectedPhotos.includes(photo.id))
+      .filter((photo) => !selectedInGroup.includes(photo.id))
       .map((photo) => photo.id);
 
     if (othersToDelete.length === 0) {
@@ -188,6 +224,11 @@ function Compare() {
     if (loading || groups.length === 0 || document.querySelector('.keyboard-shortcuts-overlay')) {
       return;
     }
+    // Leave browser shortcuts (Ctrl+S, Ctrl+1...) and typing alone
+    if (event.ctrlKey || event.altKey || event.metaKey || event.repeat
+        || event.target.closest?.('input, textarea, select, [contenteditable="true"]')) {
+      return;
+    }
 
     if (event.key >= '1' && event.key <= '9') {
       handleSelectByNumber(parseInt(event.key, 10));
@@ -195,12 +236,10 @@ function Compare() {
 
     switch (event.key) {
       case 'ArrowLeft':
-        setCurrentGroupIdx((prev) => Math.max(0, prev - 1));
-        setSelectedPhotos([]);
+        goToGroup(currentGroupIdx - 1);
         break;
       case 'ArrowRight':
-        setCurrentGroupIdx((prev) => Math.min(groups.length - 1, prev + 1));
-        setSelectedPhotos([]);
+        goToGroup(currentGroupIdx + 1);
         break;
       case 's':
       case 'S':
@@ -285,7 +324,7 @@ function Compare() {
                 </button>
 
                 <img
-                  src={photosAPI.getFile(photo.id, false, showingWeb)}
+                  src={photosAPI.getFile(photo.id, false, showingWeb, photo.phash)}
                   alt={photo.filename}
                   className="card-image"
                 />
@@ -303,10 +342,9 @@ function Compare() {
                     <input
                       type="checkbox"
                       checked={selectedPhotos.includes(photo.id)}
-                      onChange={(event) => {
-                        event.stopPropagation();
-                        handleSelectPhoto(photo.id);
-                      }}
+                      // The click must not reach the card, which would toggle the selection back
+                      onClick={(event) => event.stopPropagation()}
+                      onChange={() => handleSelectPhoto(photo.id)}
                     />
                   </div>
                 </div>
@@ -318,7 +356,7 @@ function Compare() {
 
       <div className="compare-footer">
         <div className="footer-actions">
-          <button className="btn btn-secondary" onClick={() => setCurrentGroupIdx(Math.max(0, currentGroupIdx - 1))}>
+          <button className="btn btn-secondary" onClick={() => goToGroup(currentGroupIdx - 1)}>
             <ChevronLeft size={20} />
             Previous
           </button>
@@ -331,16 +369,16 @@ function Compare() {
           <button
             className="btn btn-danger"
             onClick={handleDeleteSelected}
-            disabled={selectedPhotos.length === 0}
+            disabled={selectedInGroup.length === 0}
           >
             <Trash2 size={20} />
-            Delete Selected ({selectedPhotos.length})
+            Delete Selected ({selectedInGroup.length})
           </button>
 
           <button
             className="btn btn-warning"
             onClick={handleDeleteOthers}
-            disabled={selectedPhotos.length === 0}
+            disabled={selectedInGroup.length === 0}
           >
             <Trash2 size={20} />
             Delete Others
@@ -348,7 +386,7 @@ function Compare() {
 
           <button
             className="btn btn-secondary"
-            onClick={() => setCurrentGroupIdx(Math.min(groups.length - 1, currentGroupIdx + 1))}
+            onClick={() => goToGroup(currentGroupIdx + 1)}
           >
             Next
             <ChevronRight size={20} />

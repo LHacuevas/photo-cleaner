@@ -41,7 +41,8 @@ npm start
 | `PHOTO_CLEANER_HOST` | `127.0.0.1` | Interfaz de escucha. `0.0.0.0` expone la API en la red local |
 | `PHOTO_CLEANER_PORT` | `8000` | Puerto del backend |
 | `PHOTO_CLEANER_DATABASE_URL` | `sqlite:///backend/photo_cleaner.db` | Base de datos (los tests usan una temporal) |
-| `PHOTO_CLEANER_CORS_ORIGINS` | vacío = cualquier puerto de `localhost`/`127.0.0.1` | Orígenes del frontend permitidos |
+| `PHOTO_CLEANER_CORS_ORIGINS` | vacío = cualquier puerto de `localhost`/`127.0.0.1` | Orígenes del frontend permitidos. Las peticiones de escritura (POST…) desde cualquier otro origen se rechazan con 403 |
+| `PHOTO_CLEANER_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` si se escucha en local; sin comprobar en la LAN | Valores de `Host` aceptados (protege contra DNS rebinding) |
 | `PHOTO_CLEANER_FFMPEG` | búsqueda automática | Ruta explícita a `ffmpeg.exe` |
 
 En el frontend, `VITE_API_URL` (en `frontend/.env.local`, por ejemplo) cambia la URL de la API. Por defecto es `http://localhost:8000/api`.

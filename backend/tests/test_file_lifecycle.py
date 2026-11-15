@@ -133,7 +133,7 @@ def test_list_paginates_with_summaries(client, scanned):
     assert first["total"] == 4
     listed = [p["id"] for p in first["photos"] + second["photos"]]
     assert sorted(listed) == sorted(ids.values())
-    assert set(first["photos"][0]) == {"id", "filename", "is_favorite", "is_deleted", "has_thumb", "has_web"}
+    assert set(first["photos"][0]) == {"id", "filename", "is_favorite", "is_deleted", "has_thumb", "has_web", "phash"}
 
 
 def test_list_rejects_oversized_pages(client, scanned):

@@ -18,6 +18,7 @@ import rawpy
 import logging
 import io
 import os
+import tempfile
 from datetime import datetime
 
 import config
@@ -61,8 +62,20 @@ RAW_EXTENSIONS = {'.cr2', '.cr3', '.nef', '.arw', '.dng', '.orf', '.rw2', '.raf'
 # served as on-the-fly JPEG previews
 JPEG_PREVIEW_EXTENSIONS = {'.tif', '.tiff'} | HEIF_EXTENSIONS | RAW_EXTENSIONS
 
+TIFF_EXTENSIONS = {'.tif', '.tiff'}
+
 # Formats whose exact pixels can be re-saved after a rotate/flip
 LOSSLESS_TRANSFORM_FORMATS = {'PNG', 'BMP', 'TIFF', 'GIF', 'WEBP'}
+
+# TIFF tags that describe the pixel layout (Pillow writes its own) or that a rotate replaces
+_TIFF_LAYOUT_TAGS = {
+    254, 256, 257, 258, 259, 262, 273, 274, 277, 278, 279, 282, 283, 284, 296,
+    317, 322, 323, 324, 325, 338, 339, 34675,
+}
+_IFD_POINTER_TAGS = (0x8769, 0x8825)  # Exif and GPS sub-IFDs
+
+# A hung FFmpeg must not hold a worker forever
+FFMPEG_TIMEOUT_SECONDS = 300
 
 # LibRaw `sizes.flip` -> transpose that makes an unrotated embedded preview upright
 _RAW_FLIP_TRANSPOSE = {
@@ -119,6 +132,108 @@ def _webp_is_lossless_still(path: Path) -> bool:
             return False
         position += 8 + size + (size & 1)
     return False
+
+
+def _temp_path_beside(path: Path) -> Path:
+    """New empty temp file in the same folder (so os.replace is atomic), named without '%'"""
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix='.tmp-', suffix=path.suffix)
+    os.close(fd)
+    return Path(name)
+
+
+def _write_bytes_atomically(path: Path, data: bytes):
+    """Replace a file's content without ever leaving it truncated (or a stray temp file)"""
+    tmp_path = _temp_path_beside(path)
+    try:
+        tmp_path.write_bytes(data)
+        os.replace(tmp_path, path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def _save_image_atomically(img: Image.Image, path: Path, image_format: str, **params):
+    tmp_path = _temp_path_beside(path)
+    try:
+        img.save(tmp_path, format=image_format, **params)
+        os.replace(tmp_path, path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def _to_8bit_rgb(img: Image.Image) -> Image.Image:
+    """RGB for JPEG output; 16-bit images are scaled down (convert() would clip them to white)"""
+    if img.mode in ('I;16', 'I;16L', 'I;16B', 'I;16N', 'I'):
+        img = img.convert('I').point(lambda value: value * (1 / 256)).convert('L')
+    return img.convert('RGB')
+
+
+def _ratio(value) -> Optional[float]:
+    """EXIF rational (numerator, denominator) as a float; None for 0/0 and other junk"""
+    if isinstance(value, tuple):
+        if len(value) != 2 or not value[1]:
+            return None
+        return value[0] / value[1]
+    return value
+
+
+def _find_jpeg_orientation(data: bytes) -> Optional[tuple[int, str, int]]:
+    """
+    Locate the EXIF Orientation value in a JPEG: (byte offset, byte order, current value).
+    None if the file has no EXIF block or no (standard) Orientation entry in it.
+    """
+    if data[:2] != b'\xff\xd8':
+        return None
+    position = 2
+    while position + 4 <= len(data):
+        if data[position] != 0xFF:
+            return None
+        marker = data[position + 1]
+        if marker == 0xFF:  # fill byte
+            position += 1
+            continue
+        if marker in (0xDA, 0xD9):  # image data starts: there is no EXIF block
+            return None
+        length = int.from_bytes(data[position + 2:position + 4], 'big')
+        segment = position + 4
+        if marker == 0xE1 and data[segment:segment + 6] == b'Exif\x00\x00':
+            tiff = segment + 6
+            byte_order = {b'II': 'little', b'MM': 'big'}.get(data[tiff:tiff + 2])
+            if byte_order is None:
+                return None
+            ifd0 = tiff + int.from_bytes(data[tiff + 4:tiff + 8], byte_order)
+            entry_count = int.from_bytes(data[ifd0:ifd0 + 2], byte_order)
+            for index in range(entry_count):
+                entry = ifd0 + 2 + 12 * index
+                if entry + 12 > len(data):
+                    return None
+                if int.from_bytes(data[entry:entry + 2], byte_order) == 0x0112:
+                    value_type = int.from_bytes(data[entry + 2:entry + 4], byte_order)
+                    value_count = int.from_bytes(data[entry + 4:entry + 8], byte_order)
+                    if value_type != 3 or value_count != 1:  # one SHORT, stored inline
+                        return None
+                    offset = entry + 8
+                    return offset, byte_order, int.from_bytes(data[offset:offset + 2], byte_order)
+            return None
+        position = segment + length - 2
+    return None
+
+
+def _needs_pillow_resize(path: Path) -> bool:
+    """
+    Derivatives FFmpeg can't make right: formats browsers can't show (made as JPEG),
+    paths with '%' (FFmpeg reads them as numbered-sequence patterns) and non-JPEG
+    files with an EXIF orientation (FFmpeg only applies it for JPEG).
+    """
+    path = Path(path)
+    if needs_jpeg_preview(path) or '%' in str(path):
+        return True
+    if path.suffix.lower() in ('.jpg', '.jpeg'):
+        return False
+    try:
+        with Image.open(path) as img:
+            return img.getexif().get(ORIENTATION_TAG, 1) != 1
+    except Exception:
+        return False
 
 
 def _compose_orientation(orientation: int, op: Image.Transpose) -> int:
@@ -217,27 +332,52 @@ class ImageProcessor:
             quality = _qscale_to_quality(qscale)  # libwebp's -q:v is 0..100, higher is better
         else:
             quality = qscale
+        # Written to a temp file first: a failed or killed FFmpeg never leaves a broken derivative
+        tmp_path = _temp_path_beside(output_path)
         cmd = [
             ImageProcessor.get_ffmpeg_path(),
+            '-nostdin',
             '-i', str(input_path),
             '-vf', _fit_long_side(size),
+            '-frames:v', '1',
             '-q:v', str(quality),
-            '-y',  # Overwrite
-            str(output_path)
+            '-y',  # Overwrite (the empty temp file)
+            str(tmp_path)
         ]
-        result = subprocess.run(cmd, capture_output=True, text=True)
-        if result.returncode != 0:
-            logger.error(f"FFmpeg error for {input_path.name}: {result.stderr}")
-        return result.returncode == 0
+        try:
+            result = subprocess.run(
+                cmd, capture_output=True, stdin=subprocess.DEVNULL,
+                text=True, encoding='utf-8', errors='replace',  # not the Windows code page
+                timeout=FFMPEG_TIMEOUT_SECONDS, check=False,
+            )
+            if result.returncode != 0:
+                logger.error(f"FFmpeg error for {input_path.name}: {result.stderr}")
+                return False
+            os.replace(tmp_path, output_path)
+            return True
+        finally:
+            tmp_path.unlink(missing_ok=True)
     
     @staticmethod
     def _resize_with_pillow(input_path: Path, output_path: Path, size: int, quality: int, exif: Optional[bytes] = None) -> bool:
-        """Resize TIFF/HEIC/RAW (upright, long side = size) and save as JPEG"""
+        """
+        Resize with Pillow (upright, long side = size). TIFF/HEIC/RAW become JPEG; other
+        formats keep their own. Keeps the color profile (iPhone HEICs are Display P3).
+        """
         with open_image(input_path) as img:
+            image_format = 'JPEG' if needs_jpeg_preview(input_path) else img.format
+            icc_profile = img.info.get('icc_profile')
             resized = ImageOps.exif_transpose(img)
             resized.thumbnail((size, size))
-            params = {"exif": exif} if exif else {}
-            resized.convert("RGB").save(output_path, format="JPEG", quality=quality, **params)
+
+        params = {'icc_profile': icc_profile} if icc_profile else {}
+        if image_format == 'JPEG':
+            resized = _to_8bit_rgb(resized)
+        if image_format in ('JPEG', 'WEBP'):
+            params['quality'] = quality
+        if exif and image_format in ('JPEG', 'WEBP', 'PNG'):
+            params['exif'] = exif
+        _save_image_atomically(resized, output_path, image_format, **params)
         return True
 
     @staticmethod
@@ -266,7 +406,7 @@ class ImageProcessor:
         try:
             output_path.parent.mkdir(parents=True, exist_ok=True)
             
-            if needs_jpeg_preview(input_path):
+            if _needs_pillow_resize(input_path):
                 created = ImageProcessor._resize_with_pillow(input_path, output_path, ImageProcessor.THUMB_SIZE, 80)
             else:
                 created = ImageProcessor._run_ffmpeg(
@@ -300,7 +440,7 @@ class ImageProcessor:
             # Web versions keep the original's metadata (date, camera, GPS...)
             exif = ImageProcessor._upright_exif(input_path)
 
-            if needs_jpeg_preview(input_path):
+            if _needs_pillow_resize(input_path):
                 created = ImageProcessor._resize_with_pillow(
                     input_path, output_path, size, _qscale_to_quality(quality), exif
                 )
@@ -323,10 +463,12 @@ class ImageProcessor:
     def render_jpeg(image_path: Path, size: int = 2048) -> bytes:
         """Upright JPEG preview of a file browsers can't display (TIFF/HEIC/RAW without web version)"""
         with open_image(image_path) as img:
+            icc_profile = img.info.get('icc_profile')
             preview = ImageOps.exif_transpose(img)
             preview.thumbnail((size, size))
             buffer = io.BytesIO()
-            preview.convert("RGB").save(buffer, format="JPEG", quality=88)
+            params = {'icc_profile': icc_profile} if icc_profile else {}
+            _to_8bit_rgb(preview).save(buffer, format="JPEG", quality=88, **params)
         return buffer.getvalue()
     
     @staticmethod
@@ -395,12 +537,13 @@ class ImageProcessor:
     @staticmethod
     def _load_exif_dict(image_path: Path) -> Optional[dict]:
         """piexif dict for any supported format, None if the file has no EXIF"""
-        if image_path.suffix.lower() in RAW_EXTENSIONS:
+        if image_path.suffix.lower() in RAW_EXTENSIONS | TIFF_EXTENSIONS:
             try:
-                # Most RAW formats (CR2, NEF, ARW, DNG...) are TIFF containers piexif can read
+                # TIFF and most RAW formats (CR2, NEF, ARW, DNG...) are TIFF containers piexif can
+                # read; Pillow has no info['exif'] for them
                 return piexif.load(str(image_path))
             except Exception:
-                pass  # fall back to the embedded preview's EXIF
+                logger.debug(f"piexif could not read {image_path}, trying Pillow")
 
         with open_image(image_path) as img:
             exif_bytes = img.info.get('exif')
@@ -454,17 +597,19 @@ class ImageProcessor:
                 iso = exif[piexif.ExifIFD.ISOSpeedRatings]
                 result['iso'] = iso[0] if isinstance(iso, tuple) and iso else iso
             
+            # Rationals can be 0/0 ("unknown"): _ratio gives None instead of failing the whole EXIF
             if piexif.ExifIFD.FNumber in exif:
-                f_num = exif[piexif.ExifIFD.FNumber]
-                result['aperture'] = f_num[0] / f_num[1] if isinstance(f_num, tuple) else f_num
-            
+                result['aperture'] = _ratio(exif[piexif.ExifIFD.FNumber])
+
             if piexif.ExifIFD.ExposureTime in exif:
                 exp = exif[piexif.ExifIFD.ExposureTime]
-                result['shutter_speed'] = f"{exp[0]}/{exp[1]}" if isinstance(exp, tuple) else str(exp)
-            
+                if isinstance(exp, tuple):
+                    result['shutter_speed'] = f"{exp[0]}/{exp[1]}" if len(exp) == 2 and exp[1] else None
+                else:
+                    result['shutter_speed'] = str(exp)
+
             if piexif.ExifIFD.FocalLength in exif:
-                focal = exif[piexif.ExifIFD.FocalLength]
-                result['focal_length'] = focal[0] / focal[1] if isinstance(focal, tuple) else focal
+                result['focal_length'] = _ratio(exif[piexif.ExifIFD.FocalLength])
             
             # Date taken
             if piexif.ExifIFD.DateTimeOriginal in exif:
@@ -476,27 +621,13 @@ class ImageProcessor:
                     logger.warning(f"Invalid date format: {date_str}")
                     result['date_taken'] = None
             
-            # GPS
+            # GPS (a broken GPS block must not lose the date and camera read above)
             if gps:
-                # Latitude
-                if piexif.GPSIFD.GPSLatitude in gps and piexif.GPSIFD.GPSLatitudeRef in gps:
-                    lat = ImageProcessor._convert_gps_to_decimal(gps[piexif.GPSIFD.GPSLatitude])
-                    lat_ref = gps[piexif.GPSIFD.GPSLatitudeRef].decode()
-                    result['gps_latitude'] = lat if lat_ref == 'N' else -lat
-                
-                # Longitude
-                if piexif.GPSIFD.GPSLongitude in gps and piexif.GPSIFD.GPSLongitudeRef in gps:
-                    lon = ImageProcessor._convert_gps_to_decimal(gps[piexif.GPSIFD.GPSLongitude])
-                    lon_ref = gps[piexif.GPSIFD.GPSLongitudeRef].decode()
-                    result['gps_longitude'] = lon if lon_ref == 'E' else -lon
-                
-                # Altitude
-                if piexif.GPSIFD.GPSAltitude in gps:
-                    alt = gps[piexif.GPSIFD.GPSAltitude]
-                    altitude = alt[0] / alt[1] if isinstance(alt, tuple) else alt
-                    # GPSAltitudeRef 1 = below sea level
-                    result['gps_altitude'] = -altitude if gps.get(piexif.GPSIFD.GPSAltitudeRef) == 1 else altitude
-            
+                try:
+                    ImageProcessor._extract_gps(gps, result)
+                except Exception as e:
+                    logger.warning(f"Ignoring unreadable GPS data in {image_path}: {e}")
+
             return result
             
         except Exception as e:
@@ -504,12 +635,33 @@ class ImageProcessor:
             return {}
     
     @staticmethod
-    def _convert_gps_to_decimal(gps_coord: tuple) -> float:
-        """Convert GPS coordinates from degrees/minutes/seconds to decimal"""
-        degrees = gps_coord[0][0] / gps_coord[0][1]
-        minutes = gps_coord[1][0] / gps_coord[1][1]
-        seconds = gps_coord[2][0] / gps_coord[2][1]
-        
+    def _extract_gps(gps: dict, result: dict):
+        # A camera without a fix may write 0/0 coordinates: those are left as None
+        if piexif.GPSIFD.GPSLatitude in gps and piexif.GPSIFD.GPSLatitudeRef in gps:
+            lat = ImageProcessor._convert_gps_to_decimal(gps[piexif.GPSIFD.GPSLatitude])
+            if lat is not None:
+                lat_ref = gps[piexif.GPSIFD.GPSLatitudeRef].decode()
+                result['gps_latitude'] = lat if lat_ref == 'N' else -lat
+
+        if piexif.GPSIFD.GPSLongitude in gps and piexif.GPSIFD.GPSLongitudeRef in gps:
+            lon = ImageProcessor._convert_gps_to_decimal(gps[piexif.GPSIFD.GPSLongitude])
+            if lon is not None:
+                lon_ref = gps[piexif.GPSIFD.GPSLongitudeRef].decode()
+                result['gps_longitude'] = lon if lon_ref == 'E' else -lon
+
+        if piexif.GPSIFD.GPSAltitude in gps:
+            altitude = _ratio(gps[piexif.GPSIFD.GPSAltitude])
+            if altitude is not None:
+                # GPSAltitudeRef 1 = below sea level
+                result['gps_altitude'] = -altitude if gps.get(piexif.GPSIFD.GPSAltitudeRef) == 1 else altitude
+
+    @staticmethod
+    def _convert_gps_to_decimal(gps_coord: tuple) -> Optional[float]:
+        """Convert GPS coordinates from degrees/minutes/seconds to decimal (None if unusable)"""
+        parts = [_ratio(part) for part in gps_coord[:3]]
+        if len(parts) != 3 or None in parts:
+            return None
+        degrees, minutes, seconds = parts
         return degrees + (minutes / 60.0) + (seconds / 3600.0)
     
     @staticmethod
@@ -521,19 +673,27 @@ class ImageProcessor:
         try:
             original_times = image_path.stat()
             data = image_path.read_bytes()
-            exif_dict = piexif.load(data)
-            current = exif_dict['0th'].get(piexif.ImageIFD.Orientation, 1)
-            if current not in _ORIENTATION_TRANSPOSE:
-                current = 1
-            exif_dict['0th'][piexif.ImageIFD.Orientation] = _compose_orientation(current, op)
 
-            output = io.BytesIO()
-            piexif.insert(piexif.dump(exif_dict), data, output)
+            found = _find_jpeg_orientation(data)
+            if found:
+                # Overwrite just the 2-byte value in place: the rest of the file (byte order,
+                # MakerNotes, tags piexif doesn't know) stays byte-for-byte identical
+                offset, byte_order, current = found
+                if current not in _ORIENTATION_TRANSPOSE:
+                    current = 1
+                patched = bytearray(data)
+                patched[offset:offset + 2] = _compose_orientation(current, op).to_bytes(2, byte_order)
+                output = bytes(patched)
+            else:
+                # No Orientation entry to patch: piexif adds one (rewriting the EXIF block)
+                exif_dict = piexif.load(data)
+                exif_dict['0th'][piexif.ImageIFD.Orientation] = _compose_orientation(1, op)
+                buffer = io.BytesIO()
+                piexif.insert(piexif.dump(exif_dict), data, buffer)
+                output = buffer.getvalue()
 
-            # Write to a temp file first so a failure never leaves a truncated original
-            tmp_path = image_path.with_name(image_path.name + '.tmp')
-            tmp_path.write_bytes(output.getvalue())
-            os.replace(tmp_path, image_path)
+            # Temp file first, so a failure never leaves a truncated original
+            _write_bytes_atomically(image_path, output)
             apply_file_times(image_path, original_times)  # still the same photo
 
             logger.info(f"Updated EXIF orientation of {image_path.name}")
@@ -579,9 +739,9 @@ class ImageProcessor:
                 for key in ('icc_profile', 'dpi', 'transparency'):
                     if img.info.get(key) is not None:
                         params[key] = img.info[key]
-                exif = upright.getexif()  # orientation tag already removed
+                exif = ImageProcessor._tiff_metadata(img) if image_format == 'TIFF' else upright.getexif()
                 if len(exif):
-                    params['exif'] = exif.tobytes()
+                    params['exif'] = exif
                 if image_format == 'PNG' and getattr(img, 'text', None):
                     pnginfo = PngInfo()
                     for key, value in img.text.items():
@@ -592,9 +752,7 @@ class ImageProcessor:
                 if image_format == 'WEBP':
                     params.update(lossless=True, exact=True)
 
-            tmp_path = image_path.with_name(image_path.name + '.tmp')
-            transformed.save(tmp_path, format=image_format, **params)
-            os.replace(tmp_path, image_path)
+            _save_image_atomically(transformed, image_path, image_format, **params)
             apply_file_times(image_path, original_times)  # still the same photo
 
             logger.info(f"Transformed {image_path.name} losslessly ({image_format})")
@@ -602,8 +760,25 @@ class ImageProcessor:
 
         except Exception as e:
             logger.error(f"Error transforming {image_path}: {e}")
-            Path(str(image_path) + '.tmp').unlink(missing_ok=True)
             return False
+
+    @staticmethod
+    def _tiff_metadata(img: Image.Image) -> Image.Exif:
+        """
+        A TIFF's descriptive tags (description, artist, dates, Exif/GPS sub-IFDs...) to re-save
+        it: an exif_transpose copy has none of them. Layout tags and the orientation are left out.
+        """
+        source = img.getexif()
+        metadata = Image.Exif()
+        for tag, value in source.items():
+            if tag in _TIFF_LAYOUT_TAGS:
+                continue
+            if tag in _IFD_POINTER_TAGS:
+                value = source.get_ifd(tag)  # the sub-IFD itself, not its old file offset
+                if not value:
+                    continue
+            metadata[tag] = value
+        return metadata
 
     @staticmethod
     def transform_derivative(image_path: Path, op: Image.Transpose) -> bool:
@@ -612,8 +787,17 @@ class ImageProcessor:
             with Image.open(image_path) as img:
                 # The derivative's real format (TIFF/HEIC/RAW derivatives are JPEG despite their name)
                 image_format = img.format
-                transformed = ImageOps.exif_transpose(img).transpose(op)
-            transformed.save(image_path, format=image_format, quality=90)
+                icc_profile = img.info.get('icc_profile')
+                upright = ImageOps.exif_transpose(img)
+                transformed = upright.transpose(op)
+                exif = upright.getexif()  # web versions carry the original's date, camera, GPS
+
+            params = {'icc_profile': icc_profile} if icc_profile else {}
+            if image_format in ('JPEG', 'WEBP'):
+                params['quality'] = 90
+            if len(exif) and image_format in ('JPEG', 'WEBP', 'PNG'):
+                params['exif'] = exif
+            _save_image_atomically(transformed, image_path, image_format, **params)
             return True
 
         except Exception as e:

@@ -10,8 +10,10 @@ from typing import List, Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
 import os
+import threading
 
 from database import get_db, SessionLocal, Photo
+from api.similar import clear_pending_groups
 from utils.image_processing import ImageProcessor, ROTATIONS, FLIPS, needs_jpeg_preview
 from utils.task_queue import task_queue, TaskStatus
 from utils.photo_files import (
@@ -21,6 +23,7 @@ from utils.photo_files import (
     get_web_file_details,
     get_favorite_path,
     move_photo_variants,
+    PhotoFileConflict,
     refresh_photo_file_state,
     set_favorite,
 )
@@ -34,6 +37,9 @@ MAX_PAGE_SIZE = 5000
 
 # FFmpeg is an external process, so threads are enough to use several cores
 GENERATION_WORKERS = max(2, (os.cpu_count() or 4) // 2)
+
+# Rotate/flip read the current orientation and write a new one: two at once could lose one
+_transform_lock = threading.Lock()
 
 def _sync_generated_flags(photo: Photo) -> tuple[bool, bool]:
     """Sync has_thumb/has_web with the filesystem for the current photo."""
@@ -90,6 +96,7 @@ def _serialize_photo(photo: Photo) -> dict:
         "is_deleted": photo.is_deleted,
         "has_thumb": has_thumb,
         "has_web": has_web,
+        "phash": photo.phash,  # changes on rotate/flip: the frontend versions image URLs with it
         "date_taken": photo.date_taken.isoformat() if photo.date_taken else None,
         "camera_make": getattr(photo, "camera_make", None),
         "camera_model": photo.camera_model,
@@ -113,6 +120,7 @@ def _serialize_photo_summary(photo: Photo) -> dict:
         "is_deleted": photo.is_deleted,
         "has_thumb": photo.has_thumb,
         "has_web": photo.has_web,
+        "phash": photo.phash,
     }
 
 
@@ -314,6 +322,8 @@ def delete_photo(photo_id: int, db: Session = Depends(get_db)):
         
     except HTTPException:
         raise
+    except PhotoFileConflict as e:
+        raise HTTPException(status_code=409, detail=f"Another file is in the way: {e}")
     except Exception as e:
         logger.error(f"Error deleting photo: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -343,6 +353,8 @@ def restore_photo(photo_id: int, db: Session = Depends(get_db)):
         
     except HTTPException:
         raise
+    except PhotoFileConflict as e:
+        raise HTTPException(status_code=409, detail=f"Another file is in the way: {e}")
     except Exception as e:
         logger.error(f"Error restoring photo: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -403,6 +415,11 @@ def _generate_variants(db: Session, folder_id: int, variant: str, mode: str = 'w
     }
 
 
+# (folder_id, variant) -> task generating it, so two tasks never write the same files at once
+_generation_tasks: dict[tuple[int, str], str] = {}
+_generation_tasks_lock = threading.Lock()
+
+
 def _enqueue_generation(name: str, folder_id: int, variant: str, mode: str = 'web') -> str:
     def run(task):
         db = SessionLocal()
@@ -412,7 +429,14 @@ def _enqueue_generation(name: str, folder_id: int, variant: str, mode: str = 'we
         finally:
             db.close()
 
-    return task_queue.enqueue(name, run)
+    with _generation_tasks_lock:
+        running_id = _generation_tasks.get((folder_id, variant))
+        running = task_queue.get_task(running_id) if running_id else None
+        if running and not running.done.is_set():
+            return running_id  # already generating: follow that task instead
+        task_id = task_queue.enqueue(name, run)
+        _generation_tasks[(folder_id, variant)] = task_id
+        return task_id
 
 
 @router.post("/generate-thumbs/{folder_id}")
@@ -699,8 +723,10 @@ def rotate_photo(
         if degrees not in ROTATIONS:
             raise HTTPException(status_code=400, detail="Invalid rotation angle")
         
-        _transform_photo(photo, ROTATIONS[degrees])
-        db.commit()
+        with _transform_lock:
+            _transform_photo(photo, ROTATIONS[degrees])
+            db.commit()
+        clear_pending_groups(db, photo.folder_id)  # the hashes changed
         logger.info(f"Rotated photo {photo.id} by {degrees}°")
         
         return {
@@ -738,8 +764,10 @@ def flip_photo(
         if direction not in FLIPS:
             raise HTTPException(status_code=400, detail="Invalid flip direction")
         
-        _transform_photo(photo, FLIPS[direction])
-        db.commit()
+        with _transform_lock:
+            _transform_photo(photo, FLIPS[direction])
+            db.commit()
+        clear_pending_groups(db, photo.folder_id)  # the hashes changed
         logger.info(f"Flipped photo {photo.id} ({direction})")
         
         return {

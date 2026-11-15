@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, or_
 from typing import Optional
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import logging
 
 from database import get_db, Photo
@@ -32,6 +32,18 @@ class MetadataFilter(BaseModel):
     only_deleted: Optional[bool] = False
 
 
+def _parse_date_filter(value: str, field: str) -> tuple[datetime, bool]:
+    """ISO date or datetime -> (datetime, whether it was a plain date without time)"""
+    try:
+        return datetime.combine(date.fromisoformat(value), datetime.min.time()), True
+    except ValueError:
+        pass
+    try:
+        return datetime.fromisoformat(value), False
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Invalid {field}: use YYYY-MM-DD or an ISO datetime")
+
+
 @router.post("/search")
 def search_photos(filters: MetadataFilter, db: Session = Depends(get_db)):
     """
@@ -42,11 +54,11 @@ def search_photos(filters: MetadataFilter, db: Session = Depends(get_db)):
         
         # Date range filter
         if filters.date_from:
-            query = query.filter(Photo.date_taken >= datetime.fromisoformat(filters.date_from))
+            query = query.filter(Photo.date_taken >= _parse_date_filter(filters.date_from, "date_from")[0])
 
         if filters.date_to:
-            date_to = datetime.fromisoformat(filters.date_to)
-            if len(filters.date_to) == 10:
+            date_to, is_plain_date = _parse_date_filter(filters.date_to, "date_to")
+            if is_plain_date:
                 # A plain date includes that whole day
                 query = query.filter(Photo.date_taken < date_to + timedelta(days=1))
             else:
@@ -297,7 +309,8 @@ def get_gps_locations(folder_id: int, db: Session = Depends(get_db)):
                 "longitude": photo.gps_longitude,
                 "altitude": photo.gps_altitude,
                 "date_taken": photo.date_taken.isoformat() if photo.date_taken else None,
-                "has_thumb": photo.has_thumb
+                "has_thumb": photo.has_thumb,
+                "phash": photo.phash
             })
         
         return {

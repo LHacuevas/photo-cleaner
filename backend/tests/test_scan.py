@@ -3,6 +3,7 @@ Folder scan: registers photos with metadata and creates the working subfolders.
 """
 
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -168,3 +169,53 @@ def test_scan_with_changes_forgets_pending_groups(client, scanned):
 
     pending = client.get(f"/api/similar/groups/{folder_id}", params={"only_unreviewed": True}).json()
     assert pending["total_groups"] == 0  # Compare will regroup including e.jpg
+
+
+def test_scan_rejects_relative_path(client):
+    # "Imatges" is only the name Explorer shows (in Catalan) for C:\Users\<you>\Pictures
+    response = client.post("/api/folders/scan", json={"path": "Imatges"})
+
+    assert response.status_code == 400
+    assert "full path" in response.json()["detail"]
+
+
+def test_scan_accepts_path_pasted_with_quotes(client, photo_folder):
+    # Explorer's "Copy as path" wraps the path in quotes
+    response = client.post("/api/folders/scan", json={"path": f' "{photo_folder}" '})
+
+    assert response.status_code == 200
+    assert response.json()["total_photos"] == 4
+
+
+def test_browse_without_path_lists_drives(client):
+    body = client.get("/api/folders/browse").json()
+
+    assert body["path"] is None
+    assert body["roots"]
+    assert all(Path(root["path"]).is_absolute() for root in body["roots"])
+
+
+def test_browse_lists_visible_subfolders_and_images(client, photo_folder):
+    (photo_folder / "Trip").mkdir()
+    (photo_folder / "archive").mkdir()
+    (photo_folder / ".cache").mkdir()
+    (photo_folder / "thumbs").mkdir()  # working subfolder: not a place to scan
+
+    body = client.get("/api/folders/browse", params={"path": str(photo_folder)}).json()
+
+    assert [f["name"] for f in body["folders"]] == ["archive", "Trip"]
+    assert body["image_count"] == 4
+    assert body["parent"] == str(photo_folder.parent)
+
+
+def test_browse_drive_root_has_no_parent(client, photo_folder):
+    root = Path(photo_folder.anchor)
+
+    body = client.get("/api/folders/browse", params={"path": str(root)}).json()
+
+    assert body["parent"] is None
+
+
+def test_browse_rejects_missing_or_relative_folder(client, photo_folder):
+    assert client.get("/api/folders/browse", params={"path": str(photo_folder / "nope")}).status_code == 400
+    assert client.get("/api/folders/browse", params={"path": "Imatges"}).status_code == 400

@@ -14,6 +14,8 @@ export const foldersAPI = {
   scan: (path, recursive = false) => api.post('/folders/scan', { path, recursive }),
   getStats: (folderId) => api.get(`/folders/stats/${folderId}`),
   list: () => api.get('/folders/list'),
+  // Without a path: shortcuts (Pictures, Desktop...) and drives
+  browse: (path = null) => api.get('/folders/browse', { params: path ? { path } : {} }),
 };
 
 // Photos API
@@ -21,10 +23,15 @@ export const photosAPI = {
   list: (folderId, params = {}) => 
     api.get(`/photos/list/${folderId}`, { params }),
   get: (photoId) => api.get(`/photos/get/${photoId}`),
-  getFile: (photoId, thumb = false, preferWeb = false) => {
+  // `version` (the photo's phash, which changes on rotate/flip) keeps the browser from
+  // showing a cached copy with the old orientation
+  getFile: (photoId, thumb = false, preferWeb = false, version = null) => {
     const params = new URLSearchParams({ thumb: String(thumb) });
     if (preferWeb) {
       params.set('prefer_web', 'true');
+    }
+    if (version) {
+      params.set('v', version);
     }
     return `${API_BASE_URL}/photos/file/${photoId}?${params.toString()}`;
   },
@@ -74,6 +81,10 @@ export default api;
 
 // Human-readable message from a failed API call (backend `detail`/`message`), or the fallback
 export function apiErrorMessage(error, fallback) {
+  if (error?.request && !error.response) {
+    // No HTTP answer at all ("Network Error"): the backend is not running or not reachable
+    return `Cannot connect to the backend (${API_BASE_URL}). Make sure it is running: start.bat opens it in its own window.`;
+  }
   const data = error?.response?.data;
   return (typeof data?.detail === 'string' && data.detail) || data?.message || fallback;
 }
