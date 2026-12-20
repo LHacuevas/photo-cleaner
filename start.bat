@@ -3,6 +3,15 @@ echo ========================================
 echo   Photo Cleaner - Inicio rapido
 echo ========================================
 echo.
+echo Este script no pide nada: prepara el entorno y arranca la aplicacion.
+echo   1. Crea el entorno de Python (.venv) si no existe
+echo   2. Instala o actualiza las dependencias (la primera vez tarda unos minutos)
+echo   3. Abre la ventana "Photo Cleaner Backend"  (servidor, puerto 8000)
+echo   4. Abre la ventana "Photo Cleaner Frontend" (interfaz, puerto 3000)
+echo      y el navegador en http://localhost:3000
+echo.
+echo La carpeta de fotos se elige despues, en la aplicacion (boton "Browse...").
+echo.
 
 REM Trabajar siempre en la carpeta del proyecto, aunque se lance desde otro sitio
 REM (acceso directo o "Ejecutar como administrador", que empieza en System32)
@@ -28,6 +37,19 @@ if errorlevel 1 (
 )
 popd
 
+REM Otro programa en el puerto 8000 (por ejemplo un "python -m http.server" olvidado o un
+REM backend anterior) puede quedarse las peticiones a la API sin que se note nada aqui.
+netstat -ano | findstr /R /C:":8000 .*LISTENING" >nul
+if not errorlevel 1 (
+    echo.
+    echo AVISO: ya hay un programa usando el puerto 8000.
+    echo   Si es una ventana "Photo Cleaner Backend" anterior, cierrala.
+    echo   Si es otro programa, cierralo o cambia PHOTO_CLEANER_PORT en backend\.env.
+    echo   Para ver cual es: netstat -ano ^| findstr :8000   y busca el PID en el Administrador de tareas.
+    echo.
+    pause
+)
+
 echo [3/4] Arrancando el backend...
 start "Photo Cleaner Backend" cmd /k "cd backend && ..\.venv\Scripts\python.exe main.py"
 
@@ -39,11 +61,15 @@ start "Photo Cleaner Frontend" cmd /k "cd frontend && npm start"
 echo.
 echo ========================================
 echo   Photo Cleaner se esta iniciando
-echo   Backend:  http://localhost:8000
+echo   Backend:  http://127.0.0.1:8000
 echo   Frontend: http://localhost:3000
 echo ========================================
 echo.
-echo Pulsa una tecla para cerrar esta ventana...
+echo Deja abiertas las ventanas "Backend" y "Frontend" mientras uses la aplicacion;
+echo para cerrarla, cierra esas dos ventanas. Si la del backend muestra un error,
+echo la aplicacion dira "Cannot connect to the backend".
+echo.
+echo Esta ventana ya no hace falta. Pulsa una tecla para cerrarla...
 pause >nul
 exit /b 0
 

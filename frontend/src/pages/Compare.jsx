@@ -1,11 +1,164 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, ChevronRight, FileImage, Loader, Monitor, SkipForward, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft, Check, ChevronLeft, ChevronRight, FileImage, Loader, Monitor, SkipForward, Trash2, Undo2, ZoomIn
+} from 'lucide-react';
 import { apiErrorMessage, photosAPI, similarAPI } from '../services/api';
 import ProgressBar from '../components/ProgressBar';
 import { useToast } from '../components/Toast';
 import { formatFileSize } from '../utils/format';
 import './Compare.css';
+
+// How long a delete can be undone before the photos are actually moved to cancellate/
+const UNDO_MS = 5000;
+// Thumbnails of the deleted photos in the undo bar; the rest is summed up as "+N"
+const UNDO_MAX_THUMBS = 6;
+// The fewer photos deleted, the bigger their thumbnails
+const undoThumbHeight = (count) => (count <= 2 ? 96 : count <= 4 ? 76 : 60);
+// Flight of each deleted photo from its card to the undo bar
+const FLIGHT_MS = 550;
+
+// Must match the card CSS: the info line under the image, the gap between cards and the borders
+const CARD_INFO_HEIGHT = 40;
+const GRID_GAP = 12;
+const CARD_BORDER = 6;
+
+// Columns x rows that show the photos as large as possible in the available area
+function chooseGrid(aspectRatios, width, height) {
+  const count = aspectRatios.length;
+  let best = { columns: Math.max(1, count), rows: 1, score: -1 };
+
+  for (let columns = 1; columns <= count; columns += 1) {
+    const rows = Math.ceil(count / columns);
+    const cellWidth = (width - (columns - 1) * GRID_GAP) / columns - CARD_BORDER;
+    const cellHeight = (height - (rows - 1) * GRID_GAP) / rows - CARD_INFO_HEIGHT - CARD_BORDER;
+    if (cellWidth <= 0 || cellHeight <= 0) {
+      continue;
+    }
+
+    // Visible area of each photo once fitted (object-fit: contain) into its cell
+    const score = aspectRatios.reduce((total, ratio) => {
+      const fittedWidth = Math.min(cellWidth, cellHeight * ratio);
+      return total + fittedWidth * (fittedWidth / ratio);
+    }, 0);
+
+    if (score > best.score) {
+      best = { columns, rows, score };
+    }
+  }
+
+  return best;
+}
+
+// Loupe magnification, relative to the photo as shown on screen
+const ZOOM_LEVELS = [1.5, 2, 3, 4, 6, 8, 12];
+const DEFAULT_ZOOM_INDEX = 2;
+
+// Where the picture really is inside its <img> (object-fit: contain leaves bars around it),
+// relative to the element. Null while the image has not loaded.
+function containedImageBox(img) {
+  if (!img || !img.naturalWidth || !img.naturalHeight) {
+    return null;
+  }
+  const { width, height } = img.getBoundingClientRect();
+  const scale = Math.min(width / img.naturalWidth, height / img.naturalHeight);
+  const boxWidth = img.naturalWidth * scale;
+  const boxHeight = img.naturalHeight * scale;
+  return {
+    left: (width - boxWidth) / 2,
+    top: (height - boxHeight) / 2,
+    width: boxWidth,
+    height: boxHeight
+  };
+}
+
+// Copy of a card's picture, taken while it is still on screen and decoded: an <img> with the same
+// URL would show black for a moment while the browser decodes the full photo again. The canvas is
+// only shown, never read, so a cross-origin image is fine.
+function snapshotImage(img) {
+  if (!img || !img.complete || !img.naturalWidth || !img.naturalHeight) {
+    return null;
+  }
+  try {
+    const scale = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } catch {
+    return null;
+  }
+}
+
+// The lens of one card: the same relative point (u, v) of every photo, so the loupe on all the
+// cards shows the same detail side by side
+function lensStyle(box, u, v, zoom, src) {
+  const size = Math.round(Math.max(120, Math.min(320, Math.min(box.width, box.height) * 0.6)));
+  const centerX = box.left + u * box.width;
+  const centerY = box.top + v * box.height;
+  return {
+    width: size,
+    height: size,
+    left: centerX - size / 2,
+    top: centerY - size / 2,
+    backgroundImage: `url("${src}")`,
+    backgroundSize: `${box.width * zoom}px ${box.height * zoom}px`,
+    backgroundPosition: `${size / 2 - u * box.width * zoom}px ${size / 2 - v * box.height * zoom}px`
+  };
+}
+
+const pixelCount = (photo) => (photo.width && photo.height ? photo.width * photo.height : 0);
+
+const aspectRatio = (photo) => (photo.width && photo.height ? photo.width / photo.height : 4 / 3);
+
+const formatMegapixels = (pixels) => {
+  const megapixels = pixels / 1e6;
+  return `${megapixels.toFixed(megapixels < 10 ? 1 : 0)} MP`;
+};
+
+// WhatsApp names its files IMG-20230512-WA0007.jpg and strips EXIF, resizing to <= 1600 px
+const WHATSAPP_NAME = /(^|[^a-z0-9])WA\d{4}([^0-9]|$)|whatsapp/i;
+
+// Resolution compared with the largest photo of the group, so a downsized copy stands out
+function describeResolution(photo, largestPixels, allSameSize) {
+  const pixels = pixelCount(photo);
+  if (!pixels || !largestPixels) {
+    return { kind: 'unknown', label: 'Unknown size' };
+  }
+
+  const megapixels = formatMegapixels(pixels);
+  if (allSameSize) {
+    return { kind: 'same', label: megapixels };
+  }
+
+  const ratio = pixels / largestPixels;
+  if (ratio >= 0.98) {
+    return { kind: 'largest', label: `${megapixels} · Largest` };
+  }
+
+  const percent = Math.max(1, Math.round(ratio * 100));
+  return {
+    kind: ratio < 0.5 ? 'small' : 'smaller',
+    label: `${megapixels} · ${percent}% of largest`
+  };
+}
+
+function detectMessagingCopy(photo, resolution) {
+  if (WHATSAPP_NAME.test(photo.filename || '')) {
+    return { label: 'WhatsApp', title: 'The file name looks like a WhatsApp image' };
+  }
+
+  const longSide = Math.max(photo.width || 0, photo.height || 0);
+  if (resolution.kind === 'small' && !photo.date_taken && longSide > 0 && longSide <= 1600) {
+    return {
+      label: 'WhatsApp?',
+      title: 'Small and without EXIF date: probably a copy sent through WhatsApp or another messenger'
+    };
+  }
+
+  return null;
+}
 
 function Compare() {
   const { folderId } = useParams();
@@ -13,11 +166,58 @@ function Compare() {
   const toast = useToast();
 
   const [groups, setGroups] = useState([]);
+  // groups.length means "past the last group": the done screen
   const [currentGroupIdx, setCurrentGroupIdx] = useState(0);
   const [loading, setLoading] = useState(true);
   const [selectedPhotos, setSelectedPhotos] = useState([]);
   const [photoVersions, setPhotoVersions] = useState({});
   const [analysisProgress, setAnalysisProgress] = useState(null);
+  const [areaSize, setAreaSize] = useState({ width: 0, height: 0 });
+  const [contentNode, setContentNode] = useState(null);
+
+  // Loupe: the pointer position as a fraction of the hovered photo (u, v) and the box of every
+  // photo, measured on each move so the render does not touch the DOM
+  const [loupeOn, setLoupeOn] = useState(false);
+  const [zoomIndex, setZoomIndex] = useState(DEFAULT_ZOOM_INDEX);
+  const [loupe, setLoupe] = useState(null);
+  const imageRefs = useRef(new Map());
+
+  // The delete that can still be undone. The ref is the source of truth (timers and the
+  // unmount cleanup read it); the state only drives the undo bar.
+  const pendingRef = useRef(null);
+  const pendingSeqRef = useRef(0);
+  const [pending, setPending] = useState(null);
+  const undoThumbRefs = useRef(new Map());
+
+  // FLIP: each thumbnail is drawn in its final place in the undo bar, then animated from where
+  // its photo was on screen, shrinking on the way
+  useLayoutEffect(() => {
+    if (!pending || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    pending.photos.forEach((photo) => {
+      const node = undoThumbRefs.current.get(photo.id);
+      if (!node || !photo.from || !node.animate) {
+        return;
+      }
+      const to = node.getBoundingClientRect();
+      if (!to.width || !to.height) {
+        return;
+      }
+      const dx = photo.from.left - to.left;
+      const dy = photo.from.top - to.top;
+      const scaleX = photo.from.width / to.width;
+      const scaleY = photo.from.height / to.height;
+      node.animate(
+        [
+          { transform: `translate(${dx}px, ${dy}px) scale(${scaleX}, ${scaleY}) rotate(0deg)`, opacity: 1 },
+          { transform: `translate(${dx * 0.35}px, ${dy * 0.55}px) scale(${scaleX * 0.45}, ${scaleY * 0.45}) rotate(-4deg)`, opacity: 1, offset: 0.55 },
+          { transform: 'none', opacity: 1 }
+        ],
+        { duration: FLIGHT_MS, easing: 'cubic-bezier(0.45, 0, 0.2, 1)' }
+      );
+    });
+  }, [pending]);
 
   // `isCancelled` stops a load whose page was left (or that StrictMode discarded): two loads
   // regrouping at once would each delete the other's groups
@@ -100,15 +300,174 @@ function Compare() {
     };
   }, [loadGroups]);
 
-  const currentGroup = groups[currentGroupIdx];
+  // Carries out the pending delete now (undo window over, another delete, or leaving the page)
+  const commitPending = useCallback(async () => {
+    const action = pendingRef.current;
+    if (!action) {
+      return;
+    }
+    clearTimeout(action.timer);
+    pendingRef.current = null;
+    setPending(null);
+
+    const results = await Promise.allSettled(action.photoIds.map((photoId) => photosAPI.delete(photoId)));
+    const failedIds = action.photoIds.filter((_, index) => results[index].status === 'rejected');
+
+    if (failedIds.length > 0) {
+      // Put the photos that could not be moved back on screen; the group stays unreviewed
+      setGroups((prev) => prev.map((group) => (
+        group.id === action.groupId
+          ? {
+            ...group,
+            photos: action.groupPhotos.filter((photo) => (
+              failedIds.includes(photo.id) || group.photos.some((item) => item.id === photo.id)
+            ))
+          }
+          : group
+      )));
+      const firstError = results.find((result) => result.status === 'rejected').reason;
+      console.error('Error deleting photos:', firstError);
+      toast.error(apiErrorMessage(firstError, `Could not delete ${failedIds.length} photo(s)`));
+      return;
+    }
+
+    try {
+      await similarAPI.skipGroup(action.groupId);
+    } catch (error) {
+      console.error('Error marking group as reviewed:', error);
+      toast.error(apiErrorMessage(error, 'Error marking group as reviewed'));
+    }
+  }, [toast]);
+
+  const undoPending = () => {
+    const action = pendingRef.current;
+    if (!action) {
+      return;
+    }
+    clearTimeout(action.timer);
+    pendingRef.current = null;
+    setPending(null);
+
+    setGroups((prev) => prev.map((group) => (
+      group.id === action.groupId ? { ...group, photos: action.groupPhotos } : group
+    )));
+    setCurrentGroupIdx(action.groupIdx);
+    setSelectedPhotos(action.selection);
+  };
+
+  // Leaving the page within the undo window still deletes, as the user asked
+  useEffect(() => () => {
+    commitPending();
+  }, [commitPending]);
+
+  // Closing or reloading the tab: axios requests would be cancelled, keepalive ones are not
+  useEffect(() => {
+    const handlePageHide = () => {
+      const action = pendingRef.current;
+      if (!action) {
+        return;
+      }
+      clearTimeout(action.timer);
+      pendingRef.current = null;
+      action.photoIds.forEach((photoId) => photosAPI.deleteOnPageHide(photoId));
+      similarAPI.skipGroupOnPageHide(action.groupId);
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
+  }, []);
+
+  // The grid needs the real size of the area to choose columns x rows
+  const resizeObserverRef = useRef(null);
+  const contentRef = useCallback((node) => {
+    resizeObserverRef.current?.disconnect();
+    resizeObserverRef.current = null;
+    setContentNode(node);
+    if (!node) {
+      return;
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setAreaSize({ width, height });
+    });
+    observer.observe(node);
+    resizeObserverRef.current = observer;
+  }, []);
+
+  // The wheel zooms the loupe; it needs a non-passive listener to keep the page from scrolling
+  useEffect(() => {
+    if (!contentNode || !loupeOn) {
+      return undefined;
+    }
+    const handleWheel = (event) => {
+      if (!event.target.closest?.('.card-image-area')) {
+        return;
+      }
+      event.preventDefault();
+      const step = event.deltaY < 0 ? 1 : -1;
+      setZoomIndex((index) => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, index + step)));
+    };
+    contentNode.addEventListener('wheel', handleWheel, { passive: false });
+    return () => contentNode.removeEventListener('wheel', handleWheel);
+  }, [contentNode, loupeOn]);
+
+  const toggleLoupe = () => {
+    setLoupeOn((on) => !on);
+    setLoupe(null);
+  };
+
+  const changeZoom = (step) => {
+    setZoomIndex((index) => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, index + step)));
+  };
+
+  const handleLoupeMove = (event, photoId) => {
+    if (!loupeOn) {
+      return;
+    }
+    const img = imageRefs.current.get(photoId);
+    const box = containedImageBox(img);
+    if (!box) {
+      return;
+    }
+    const rect = img.getBoundingClientRect();
+    const u = (event.clientX - rect.left - box.left) / box.width;
+    const v = (event.clientY - rect.top - box.top) / box.height;
+    if (u < 0 || u > 1 || v < 0 || v > 1) {
+      setLoupe(null);
+      return;
+    }
+
+    const boxes = {};
+    imageRefs.current.forEach((node, id) => {
+      const nodeBox = containedImageBox(node);
+      if (nodeBox) {
+        boxes[id] = nodeBox;
+      }
+    });
+    setLoupe({ u, v, boxes });
+  };
+
+  const isDone = groups.length > 0 && currentGroupIdx >= groups.length;
+  const currentGroup = isDone ? null : groups[currentGroupIdx];
+  const currentPhotos = currentGroup ? currentGroup.photos : [];
   // Only photos on screen count: a selection must never leak into another group
-  const selectedInGroup = currentGroup
-    ? currentGroup.photos.filter((photo) => selectedPhotos.includes(photo.id)).map((photo) => photo.id)
-    : [];
+  const selectedInGroup = currentPhotos
+    .filter((photo) => selectedPhotos.includes(photo.id))
+    .map((photo) => photo.id);
+
+  const largestPixels = Math.max(0, ...currentPhotos.map(pixelCount));
+  const allSameSize = currentPhotos.every((photo) => pixelCount(photo) === largestPixels);
 
   const goToGroup = (index) => {
-    setCurrentGroupIdx(Math.max(0, Math.min(groups.length - 1, index)));
+    if (index < 0 || index >= groups.length) {
+      return;
+    }
+    setCurrentGroupIdx(index);
     setSelectedPhotos([]);
+  };
+
+  const leavePage = async () => {
+    await commitPending();
+    navigate(`/gallery/${folderId}`);
   };
 
   const isPhotoUsingWeb = (photo) => Boolean(photo.has_web && photoVersions[photo.id]);
@@ -131,10 +490,10 @@ function Compare() {
   };
 
   const handleSelectByNumber = (number) => {
-    if (!currentGroup || number < 1 || number > currentGroup.photos.length) {
+    if (number < 1 || number > currentPhotos.length) {
       return;
     }
-    handleSelectPhoto(currentGroup.photos[number - 1].id);
+    handleSelectPhoto(currentPhotos[number - 1].id);
   };
 
   const handleTogglePhotoVersion = (event, photo) => {
@@ -149,43 +508,78 @@ function Compare() {
     }));
   };
 
+  // Past the last group the done screen shows, so a delete there can still be undone
   const moveToNextGroup = () => {
-    if (currentGroupIdx < groups.length - 1) {
-      goToGroup(currentGroupIdx + 1);
-      return;
-    }
-
-    toast.success('All groups reviewed!');
-    navigate(`/gallery/${folderId}`);
+    setCurrentGroupIdx((index) => Math.min(index + 1, groups.length));
+    setSelectedPhotos([]);
   };
 
-  const handleDeleteSelected = async () => {
+  // No confirmation: the photos disappear at once, and the undo bar keeps the real move
+  // waiting for UNDO_MS while the next group is already on screen
+  const scheduleDelete = (photoIds) => {
+    commitPending();
+
+    const action = {
+      id: ++pendingSeqRef.current,
+      groupId: currentGroup.id,
+      groupIdx: currentGroupIdx,
+      groupPhotos: currentGroup.photos,
+      selection: selectedInGroup,
+      photoIds,
+      timer: null
+    };
+    action.timer = setTimeout(() => {
+      if (pendingRef.current?.id === action.id) {
+        commitPending();
+      }
+    }, UNDO_MS);
+    pendingRef.current = action;
+    // What the undo bar shows: the card numbers and the same image the cards had (already cached)
+    // `from` is where the picture is on screen now: the thumbnail flies from there to the bar
+    const deletedPhotos = currentPhotos
+      .map((photo, index) => ({ photo, number: index + 1 }))
+      .filter(({ photo }) => photoIds.includes(photo.id))
+      .map(({ photo, number }) => {
+        const img = imageRefs.current.get(photo.id);
+        const rect = img?.getBoundingClientRect();
+        const box = containedImageBox(img);
+        return {
+          id: photo.id,
+          number,
+          filename: photo.filename,
+          snapshot: snapshotImage(img),
+          aspect: box ? box.width / box.height : aspectRatio(photo),
+          src: photosAPI.getFile(photo.id, false, isPhotoUsingWeb(photo), photo.phash),
+          from: rect && box
+            ? { left: rect.left + box.left, top: rect.top + box.top, width: box.width, height: box.height }
+            : null
+        };
+      });
+    setPending({ id: action.id, photos: deletedPhotos });
+
+    setGroups((prev) => prev.map((group) => (
+      group.id === action.groupId
+        ? { ...group, photos: group.photos.filter((photo) => !photoIds.includes(photo.id)) }
+        : group
+    )));
+    moveToNextGroup();
+  };
+
+  const handleDeleteSelected = () => {
     if (selectedInGroup.length === 0) {
       toast.info('Select at least one photo to delete');
       return;
     }
-
-    if (!window.confirm(`Delete ${selectedInGroup.length} selected photo(s)?`)) {
-      return;
-    }
-
-    try {
-      await Promise.all(selectedInGroup.map((photoId) => photosAPI.delete(photoId)));
-      await similarAPI.skipGroup(currentGroup.id);
-      moveToNextGroup();
-    } catch (error) {
-      console.error('Error deleting photos:', error);
-      toast.error(apiErrorMessage(error, 'Error deleting photos'));
-    }
+    scheduleDelete(selectedInGroup);
   };
 
-  const handleDeleteOthers = async () => {
+  const handleDeleteOthers = () => {
     if (selectedInGroup.length === 0) {
-      toast.info('Select the photo(s) to keep first');
+      toast.info('Press the number of the photo to keep first');
       return;
     }
 
-    const othersToDelete = currentGroup.photos
+    const othersToDelete = currentPhotos
       .filter((photo) => !selectedInGroup.includes(photo.id))
       .map((photo) => photo.id);
 
@@ -193,19 +587,7 @@ function Compare() {
       toast.info('No other photos to delete');
       return;
     }
-
-    if (!window.confirm(`Delete ${othersToDelete.length} other photo(s)?`)) {
-      return;
-    }
-
-    try {
-      await Promise.all(othersToDelete.map((photoId) => photosAPI.delete(photoId)));
-      await similarAPI.skipGroup(currentGroup.id);
-      moveToNextGroup();
-    } catch (error) {
-      console.error('Error deleting photos:', error);
-      toast.error(apiErrorMessage(error, 'Error deleting photos'));
-    }
+    scheduleDelete(othersToDelete);
   };
 
   const handleSkipGroup = async () => {
@@ -224,22 +606,62 @@ function Compare() {
     if (loading || groups.length === 0 || document.querySelector('.keyboard-shortcuts-overlay')) {
       return;
     }
-    // Leave browser shortcuts (Ctrl+S, Ctrl+1...) and typing alone
-    if (event.ctrlKey || event.altKey || event.metaKey || event.repeat
-        || event.target.closest?.('input, textarea, select, [contenteditable="true"]')) {
+    if (event.repeat || event.target.closest?.('input, textarea, select, [contenteditable="true"]')) {
       return;
     }
 
-    if (event.key >= '1' && event.key <= '9') {
-      handleSelectByNumber(parseInt(event.key, 10));
+    if ((event.key === 'z' || event.key === 'Z') && !event.altKey && !event.metaKey) {
+      if (pendingRef.current) {
+        event.preventDefault();
+        undoPending();
+      }
+      return;
+    }
+
+    // Leave browser shortcuts (Ctrl+S, Ctrl+1...) alone
+    if (event.ctrlKey || event.altKey || event.metaKey) {
+      return;
     }
 
     switch (event.key) {
       case 'ArrowLeft':
         goToGroup(currentGroupIdx - 1);
-        break;
+        return;
       case 'ArrowRight':
         goToGroup(currentGroupIdx + 1);
+        return;
+      case 'l':
+      case 'L':
+        toggleLoupe();
+        return;
+      case '+':
+        changeZoom(1);
+        return;
+      case '-':
+        changeZoom(-1);
+        return;
+      default:
+        break;
+    }
+
+    if (!currentGroup) {
+      return;
+    }
+
+    if (event.key >= '1' && event.key <= '9') {
+      handleSelectByNumber(parseInt(event.key, 10));
+      return;
+    }
+
+    switch (event.key) {
+      case '0':
+        handleDeleteOthers();
+        break;
+      case 'Delete':
+        handleDeleteSelected();
+        break;
+      case 'Escape':
+        setSelectedPhotos([]);
         break;
       case 's':
       case 'S':
@@ -280,125 +702,246 @@ function Compare() {
     );
   }
 
+  const grid = chooseGrid(currentPhotos.map(aspectRatio), areaSize.width, areaSize.height);
+  const lastKey = Math.min(currentPhotos.length, 9);
+
   return (
     <div className="compare-page">
       <div className="compare-header">
-        <button className="btn btn-secondary" onClick={() => navigate(`/gallery/${folderId}`)}>
-          <ArrowLeft size={20} />
+        <button className="btn btn-secondary btn-compact" onClick={leavePage}>
+          <ArrowLeft size={18} />
           Back
         </button>
 
-        <div className="compare-info">
-          <h2>Find and Remove Duplicates</h2>
-          <ProgressBar current={currentGroupIdx + 1} total={groups.length} />
+        <h2>Find and Remove Duplicates</h2>
+
+        <div className="compare-progress">
+          <ProgressBar current={Math.min(currentGroupIdx + 1, groups.length)} total={groups.length} />
         </div>
 
-        <div className="compare-stats">
-          <span>{currentGroup.photos.length} similar photos</span>
-        </div>
+        {/* Hangs from the header's right corner: it covers only a strip of the next group */}
+        {pending ? (
+          <div className="undo-bar" role="status" key={pending.id}>
+            <div className="undo-thumbs">
+              {pending.photos.slice(0, UNDO_MAX_THUMBS).map((photo) => {
+                const height = undoThumbHeight(pending.photos.length);
+                const width = Math.round(height * Math.max(0.6, Math.min(1.8, photo.aspect)));
+                return (
+                  <div
+                    className="undo-thumb"
+                    key={photo.id}
+                    title={photo.filename}
+                    style={{ width, height }}
+                    ref={(node) => {
+                      if (node) {
+                        undoThumbRefs.current.set(photo.id, node);
+                      } else {
+                        undoThumbRefs.current.delete(photo.id);
+                      }
+                    }}
+                  >
+                    {photo.snapshot ? (
+                      <div
+                        className="undo-thumb-picture"
+                        ref={(node) => {
+                          if (node && !node.contains(photo.snapshot)) {
+                            node.appendChild(photo.snapshot);
+                          }
+                        }}
+                      />
+                    ) : (
+                      <img className="undo-thumb-picture" src={photo.src} alt={photo.filename} />
+                    )}
+                    <span className="undo-thumb-number">{photo.number}</span>
+                    <svg className="undo-check" viewBox="0 0 52 52" aria-hidden="true">
+                      <circle cx="26" cy="26" r="23" />
+                      <path d="M15 27 l7 7 l15 -16" />
+                    </svg>
+                  </div>
+                );
+              })}
+              {pending.photos.length > UNDO_MAX_THUMBS && (
+                <span className="undo-thumbs-more">+{pending.photos.length - UNDO_MAX_THUMBS}</span>
+              )}
+            </div>
+            <div className="undo-actions">
+              <span>Deleted {pending.photos.map((photo) => photo.number).join(', ')}</span>
+              <button className="btn btn-secondary btn-compact" onClick={undoPending}>
+                <Undo2 size={16} />
+                Undo <kbd>Z</kbd>
+              </button>
+            </div>
+            <div className="undo-countdown" style={{ animationDuration: `${UNDO_MS}ms` }} />
+          </div>
+        ) : currentGroup && (
+          <div className="compare-stats">
+            {currentPhotos.length} similar · <kbd>1</kbd>{lastKey > 1 && <>–<kbd>{lastKey}</kbd></>} pick the one to keep
+          </div>
+        )}
       </div>
 
-      <div className="compare-content">
-        <div className="photos-grid">
-          {currentGroup.photos.map((photo, index) => {
-            const showingWeb = isPhotoUsingWeb(photo);
-            const displayedDimensions = getDisplayedDimensions(photo);
-            const displayedSize = getDisplayedSize(photo);
+      <div className="compare-content" ref={contentRef}>
+        {isDone ? (
+          <div className="compare-done">
+            <h2>All groups reviewed!</h2>
+            <button className="btn btn-primary" onClick={leavePage}>
+              Back to Gallery
+            </button>
+          </div>
+        ) : (
+          <div
+            className={`photos-grid ${loupeOn ? 'loupe-on' : ''}`}
+            onMouseLeave={() => setLoupe(null)}
+            style={{
+              gridTemplateColumns: `repeat(${grid.columns}, minmax(0, 1fr))`,
+              gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))`
+            }}
+          >
+            {currentPhotos.map((photo, index) => {
+              const showingWeb = isPhotoUsingWeb(photo);
+              const displayedDimensions = getDisplayedDimensions(photo);
+              const displayedSize = getDisplayedSize(photo);
+              const isSelected = selectedPhotos.includes(photo.id);
+              const resolution = describeResolution(photo, largestPixels, allSameSize);
+              const messagingCopy = detectMessagingCopy(photo, resolution);
+              const imageSrc = photosAPI.getFile(photo.id, false, showingWeb, photo.phash);
+              const lensBox = loupeOn && loupe ? loupe.boxes[photo.id] : null;
 
-            return (
-              <div
-                key={`${photo.id}-${showingWeb ? 'web' : 'original'}`}
-                className={`photo-card ${selectedPhotos.includes(photo.id) ? 'selected' : ''}`}
-                onClick={() => handleSelectPhoto(photo.id)}
-              >
-                <div className="card-number">{index + 1}</div>
-
-                <button
-                  className={`card-version-btn ${showingWeb ? 'is-web' : ''}`}
-                  onClick={(event) => handleTogglePhotoVersion(event, photo)}
-                  disabled={!photo.has_web}
-                  title={photo.has_web ? 'Toggle Web/Original' : 'Web version not available'}
+              return (
+                <div
+                  key={`${photo.id}-${showingWeb ? 'web' : 'original'}`}
+                  className={`photo-card ${isSelected ? 'selected' : ''}`}
+                  onClick={() => handleSelectPhoto(photo.id)}
                 >
-                  {showingWeb ? <Monitor size={16} /> : <FileImage size={16} />}
-                  {showingWeb ? 'Web' : 'Original'}
-                </button>
+                  <div
+                    className="card-image-area"
+                    onMouseMove={(event) => handleLoupeMove(event, photo.id)}
+                  >
+                    <div className="card-number">
+                      {isSelected ? <Check size={16} /> : index + 1}
+                    </div>
 
-                <img
-                  src={photosAPI.getFile(photo.id, false, showingWeb, photo.phash)}
-                  alt={photo.filename}
-                  className="card-image"
-                />
+                    <button
+                      className={`card-version-btn ${showingWeb ? 'is-web' : ''}`}
+                      onClick={(event) => handleTogglePhotoVersion(event, photo)}
+                      disabled={!photo.has_web}
+                      title={photo.has_web ? 'Toggle Web/Original' : 'Web version not available'}
+                    >
+                      {showingWeb ? <Monitor size={14} /> : <FileImage size={14} />}
+                      {showingWeb ? 'Web' : 'Original'}
+                    </button>
 
-                <div className="card-info">
-                  <div className="card-meta">
-                    <div className="filename">{photo.filename}</div>
-                    <div className="details">
-                      <span>{displayedDimensions.width || '?'} x {displayedDimensions.height || '?'}</span>
-                      <span>{formatFileSize(displayedSize)}</span>
+                    <img
+                      ref={(node) => {
+                        if (node) {
+                          imageRefs.current.set(photo.id, node);
+                        } else {
+                          imageRefs.current.delete(photo.id);
+                        }
+                      }}
+                      src={imageSrc}
+                      alt={photo.filename}
+                      className="card-image"
+                    />
+
+                    {lensBox && (
+                      <div
+                        className="loupe-lens"
+                        style={lensStyle(lensBox, loupe.u, loupe.v, ZOOM_LEVELS[zoomIndex], imageSrc)}
+                      >
+                        <span className="loupe-zoom">{ZOOM_LEVELS[zoomIndex]}×</span>
+                      </div>
+                    )}
+
+                    <div className="card-badges">
+                      <span className={`resolution-badge resolution-${resolution.kind}`}>
+                        {resolution.label}
+                      </span>
+                      {messagingCopy && (
+                        <span className="messaging-badge" title={messagingCopy.title}>
+                          {messagingCopy.label}
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  <div className="checkbox">
+                  <div className="card-info">
+                    <span className="filename" title={photo.filepath || photo.filename}>
+                      {index < 9 && <kbd>{index + 1}</kbd>}
+                      {photo.filename}
+                    </span>
+                    <span className="details">
+                      {displayedDimensions.width || '?'}×{displayedDimensions.height || '?'}
+                      {' · '}
+                      {formatFileSize(displayedSize)}
+                    </span>
                     <input
                       type="checkbox"
-                      checked={selectedPhotos.includes(photo.id)}
+                      className="card-checkbox"
+                      checked={isSelected}
                       // The click must not reach the card, which would toggle the selection back
                       onClick={(event) => event.stopPropagation()}
                       onChange={() => handleSelectPhoto(photo.id)}
                     />
                   </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="compare-footer">
-        <div className="footer-actions">
-          <button className="btn btn-secondary" onClick={() => goToGroup(currentGroupIdx - 1)}>
-            <ChevronLeft size={20} />
-            Previous
-          </button>
+        <button
+          className="btn btn-secondary btn-compact"
+          onClick={() => goToGroup(currentGroupIdx - 1)}
+          disabled={currentGroupIdx === 0}
+        >
+          <ChevronLeft size={18} />
+          Previous <kbd>←</kbd>
+        </button>
 
-          <button className="btn btn-info" onClick={handleSkipGroup}>
-            <SkipForward size={20} />
-            Skip Group (S)
-          </button>
+        <button
+          className={`btn btn-secondary btn-compact loupe-btn ${loupeOn ? 'active' : ''}`}
+          onClick={toggleLoupe}
+          disabled={!currentGroup}
+          title="Magnify the same spot of every photo. Wheel or +/- to zoom"
+        >
+          <ZoomIn size={18} />
+          Loupe{loupeOn && ` ${ZOOM_LEVELS[zoomIndex]}×`} <kbd>L</kbd>
+        </button>
 
-          <button
-            className="btn btn-danger"
-            onClick={handleDeleteSelected}
-            disabled={selectedInGroup.length === 0}
-          >
-            <Trash2 size={20} />
-            Delete Selected ({selectedInGroup.length})
-          </button>
+        <button className="btn btn-info btn-compact" onClick={handleSkipGroup} disabled={!currentGroup}>
+          <SkipForward size={18} />
+          Skip group <kbd>S</kbd>
+        </button>
 
-          <button
-            className="btn btn-warning"
-            onClick={handleDeleteOthers}
-            disabled={selectedInGroup.length === 0}
-          >
-            <Trash2 size={20} />
-            Delete Others
-          </button>
+        <button
+          className="btn btn-danger btn-compact"
+          onClick={handleDeleteSelected}
+          disabled={selectedInGroup.length === 0}
+        >
+          <Trash2 size={18} />
+          Delete selected ({selectedInGroup.length}) <kbd>Del</kbd>
+        </button>
 
-          <button
-            className="btn btn-secondary"
-            onClick={() => goToGroup(currentGroupIdx + 1)}
-          >
-            Next
-            <ChevronRight size={20} />
-          </button>
-        </div>
+        <button
+          className="btn btn-warning btn-compact"
+          onClick={handleDeleteOthers}
+          disabled={selectedInGroup.length === 0}
+        >
+          <Trash2 size={18} />
+          Keep selected, delete others <kbd>0</kbd>
+        </button>
 
-        <div className="keyboard-hints">
-          <span>1-{currentGroup.photos.length} Select photo</span>
-          <span>Left/Right Navigate groups</span>
-          <span>S Skip</span>
-          <span>Web/Original per photo card</span>
-        </div>
+        <button
+          className="btn btn-secondary btn-compact"
+          onClick={() => goToGroup(currentGroupIdx + 1)}
+          disabled={currentGroupIdx >= groups.length - 1}
+        >
+          Next <kbd>→</kbd>
+          <ChevronRight size={18} />
+        </button>
       </div>
     </div>
   );

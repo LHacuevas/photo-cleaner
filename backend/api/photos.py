@@ -121,6 +121,7 @@ def _serialize_photo_summary(photo: Photo) -> dict:
         "has_thumb": photo.has_thumb,
         "has_web": photo.has_web,
         "phash": photo.phash,
+        "date_taken": photo.date_taken.isoformat() if photo.date_taken else None,
     }
 
 
@@ -171,10 +172,12 @@ def list_photos(
     near_lat: Optional[float] = Query(None, ge=-90, le=90),
     near_lon: Optional[float] = Query(None, ge=-180, le=180),
     radius_km: Optional[float] = Query(None, gt=0, le=20000),
+    sort: str = Query("name", pattern="^(name|date)$"),
     db: Session = Depends(get_db)
 ):
     """
     List photos in a folder with pagination.
+    sort: "name" (filename) or "date" (date taken, photos without a date last).
     Returns summaries only; use /get/{photo_id} for metadata and web version details.
 
     Position filters (only photos with GPS match them):
@@ -195,8 +198,11 @@ def list_photos(
         else:
             query = query.filter(Photo.is_deleted == False)
         
-        # Order by filename (id breaks ties so pages never overlap)
-        query = query.order_by(Photo.filename, Photo.id)
+        # id breaks ties so pages never overlap
+        if sort == "date":
+            query = query.order_by(Photo.date_taken.is_(None), Photo.date_taken, Photo.filename, Photo.id)
+        else:
+            query = query.order_by(Photo.filename, Photo.id)
         
         total = query.count()
         photos = query.offset(skip).limit(limit).all()

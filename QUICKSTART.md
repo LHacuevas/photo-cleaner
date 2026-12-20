@@ -14,11 +14,18 @@
 
 ## 2. Arrancar
 
-Doble clic en **`start.bat`** (o ejecútalo desde una consola en la raíz del proyecto).
+Doble clic en **`start.bat`**, o desde una consola en la carpeta del proyecto:
 
-La primera vez tarda unos minutos porque instala las dependencias. Se abren dos ventanas, backend y frontend, y el navegador en <http://localhost:3000>.
+```powershell
+cd C:\dev\photo-cleaner
+.\start.bat
+```
 
-Para comprobar que todo está bien, abre <http://localhost:8000/api/health>. Debe responder `"database": "connected"` y `"ffmpeg": "available"`.
+> En PowerShell escribe `.\start.bat`, no `start`: `start` a secas es el comando de Windows `Start-Process` y te pedirá un `FilePath`. Si te sale esa pregunta, pulsa `Ctrl+C` y escribe `.\start.bat`.
+
+El script no pide ningún dato: prepara el entorno y arranca la aplicación. La primera vez tarda unos minutos porque instala las dependencias. Después se abren dos ventanas, **Photo Cleaner Backend** y **Photo Cleaner Frontend**, que deben quedarse abiertas mientras uses la aplicación, y el navegador en <http://localhost:3000>. La ventana de `start.bat` ya se puede cerrar.
+
+Para comprobar que todo está bien, abre <http://127.0.0.1:8000/api/health>. Debe responder `"database": "connected"` y `"ffmpeg": "available"`.
 
 ## 3. Primer uso
 
@@ -26,7 +33,7 @@ Para comprobar que todo está bien, abre <http://localhost:8000/api/health>. Deb
 2. Marca **Include subfolders** si quieres incluir sus subcarpetas.
 3. Pulsa **Scan Folder**. Las fotos aparecen enseguida; la fecha, la cámara y la detección de duplicados se calculan en segundo plano.
 4. En la galería, pulsa **Generate Thumbnails**. Con archivos grandes, conviene generar también las versiones web (botón del monitor) para navegar con fluidez.
-5. Revisa con el teclado: `→` siguiente, `F` favorita, `D` descartar, `R` rotar. Pulsa `?` para ver todos los atajos.
+5. Revisa con el teclado: `→` siguiente, `F` o `*` favorita, `D` descartar, `R` rotar. Pulsa `?` para ver todos los atajos.
 6. Pulsa **Find Duplicates** para revisar duplicados y ráfagas grupo a grupo.
 
 Nada se borra de verdad: lo descartado está en la subcarpeta `cancellate/` y se puede restaurar.
@@ -50,8 +57,10 @@ npm start
 | --- | --- |
 | `/api/health` dice `"ffmpeg": "missing"` | Instala FFmpeg o configura `PHOTO_CLEANER_FFMPEG` en `backend/.env` |
 | No aparecen fechas ni cámara tras escanear | El análisis sigue en segundo plano; vuelve a abrir la foto en unos segundos |
-| «Cannot connect to the backend» (o «Network Error») | El backend no está en marcha. Arranca `start.bat` y deja abierta la ventana «Photo Cleaner Backend»; si se cerró, mira el error que mostraba |
-| Puerto 8000 ocupado | Cambia `PHOTO_CLEANER_PORT` en `backend/.env` **y** crea `frontend/.env.local` con `VITE_API_URL=http://localhost:<puerto>/api` para que el frontend lo encuentre |
+| Al escribir `start` la consola pide `FilePath:` | Es otro comando de Windows. Pulsa `Ctrl+C` y escribe `.\start.bat` en la carpeta del proyecto |
+| «Cannot connect to the backend» (o «Network Error») | El backend no está en marcha, u otro programa ocupa el puerto 8000 (`start.bat` avisa). Arranca `start.bat` y deja abierta la ventana «Photo Cleaner Backend»; si se cerró, mira el error que mostraba |
+| La consola del navegador muestra errores de `index.tsx`, `vite-plugin-pwa` o `manifest.webmanifest` | Son de otra aplicación que usó antes `localhost:3000` y dejó un *service worker* en el navegador. Photo Cleaner lo elimina solo (`frontend/public/sw.js`): espera unos segundos y la página se recarga sola. Si no, en las herramientas de desarrollo (F12) → **Application** → **Storage** → **Clear site data**, y recarga |
+| Puerto 8000 ocupado | Cambia `PHOTO_CLEANER_PORT` en `backend/.env` **y** crea `frontend/.env.local` con `VITE_API_URL=http://127.0.0.1:<puerto>/api` para que el frontend lo encuentre |
 | Puerto 3000 ocupado | Vite elige automáticamente otro puerto libre; mira la ventana del frontend |
 | Has borrado fotos a mano en el explorador | Vuelve a escanear la carpeta: las fotos que ya no existen desaparecen del índice |
 

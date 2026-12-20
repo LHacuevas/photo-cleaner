@@ -47,8 +47,20 @@ function KeyboardShortcuts() {
                 <span>Next photo</span>
               </div>
               <div className="shortcut-item">
+                <kbd>PgUp</kbd>
+                <span>Back one page of thumbnails</span>
+              </div>
+              <div className="shortcut-item">
+                <kbd>PgDn</kbd>
+                <span>Forward one page of thumbnails</span>
+              </div>
+              <div className="shortcut-item">
+                <kbd>Home</kbd>
+                <span>First photo (End: last)</span>
+              </div>
+              <div className="shortcut-item">
                 <kbd>F</kbd>
-                <span>Toggle favorite</span>
+                <span>Toggle favorite (also *)</span>
               </div>
               <div className="shortcut-item">
                 <kbd>D</kbd>
@@ -82,7 +94,31 @@ function KeyboardShortcuts() {
             <div className="shortcuts-list">
               <div className="shortcut-item">
                 <kbd>1-9</kbd>
-                <span>Select photo by number</span>
+                <span>Select the photo to keep</span>
+              </div>
+              <div className="shortcut-item">
+                <kbd>0</kbd>
+                <span>Keep selected, delete the others</span>
+              </div>
+              <div className="shortcut-item">
+                <kbd>Del</kbd>
+                <span>Delete selected</span>
+              </div>
+              <div className="shortcut-item">
+                <kbd>Z</kbd>
+                <span>Undo the last delete (a few seconds)</span>
+              </div>
+              <div className="shortcut-item">
+                <kbd>Esc</kbd>
+                <span>Clear selection</span>
+              </div>
+              <div className="shortcut-item">
+                <kbd>L</kbd>
+                <span>Loupe: magnify the same spot of every photo</span>
+              </div>
+              <div className="shortcut-item">
+                <kbd>+ / −</kbd>
+                <span>Loupe zoom (or mouse wheel)</span>
               </div>
               <div className="shortcut-item">
                 <kbd>S</kbd>

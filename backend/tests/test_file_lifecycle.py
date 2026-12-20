@@ -133,9 +133,35 @@ def test_list_paginates_with_summaries(client, scanned):
     assert first["total"] == 4
     listed = [p["id"] for p in first["photos"] + second["photos"]]
     assert sorted(listed) == sorted(ids.values())
-    assert set(first["photos"][0]) == {"id", "filename", "is_favorite", "is_deleted", "has_thumb", "has_web", "phash"}
+    assert set(first["photos"][0]) == {
+        "id", "filename", "is_favorite", "is_deleted", "has_thumb", "has_web", "phash", "date_taken"
+    }
 
 
 def test_list_rejects_oversized_pages(client, scanned):
     _, folder_id, _ = scanned
     assert client.get(f"/api/photos/list/{folder_id}", params={"limit": 100000}).status_code == 422
+
+
+def test_list_sorts_by_date_with_undated_photos_last(client, scanned, db):
+    from datetime import datetime
+    from database import Photo
+
+    _, folder_id, ids = scanned
+    dates = {"a.jpg": datetime(2024, 5, 1), "b.jpg": None, "c.jpg": datetime(2020, 1, 1), "d.png": datetime(2022, 7, 3)}
+    for filename, date in dates.items():
+        db.query(Photo).filter(Photo.id == ids[filename]).update({"date_taken": date})
+    db.commit()
+
+    by_date = client.get(f"/api/photos/list/{folder_id}", params={"sort": "date"}).json()["photos"]
+    by_name = client.get(f"/api/photos/list/{folder_id}").json()["photos"]
+
+    assert [p["filename"] for p in by_date] == ["c.jpg", "d.png", "a.jpg", "b.jpg"]
+    assert by_date[0]["date_taken"] == "2020-01-01T00:00:00"
+    assert by_date[-1]["date_taken"] is None
+    assert [p["filename"] for p in by_name] == ["a.jpg", "b.jpg", "c.jpg", "d.png"]
+
+
+def test_list_rejects_unknown_sort(client, scanned):
+    _, folder_id, _ = scanned
+    assert client.get(f"/api/photos/list/{folder_id}", params={"sort": "size"}).status_code == 422

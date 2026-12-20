@@ -25,13 +25,18 @@ Photo Cleaner indexa una carpeta de fotos, genera miniaturas y versiones web, de
 
 ## Inicio rápido
 
-```bat
-start.bat
+Haz doble clic en `start.bat`, o desde una consola en la carpeta del proyecto:
+
+```powershell
+cd C:\dev\photo-cleaner
+.\start.bat
 ```
+
+En PowerShell hay que escribir `.\start.bat`: `start` a secas es el comando de Windows `Start-Process`, que pide un `FilePath` y no tiene nada que ver con este script. El script no pide ningún dato; la carpeta de fotos se elige después, en la aplicación.
 
 El script crea el entorno virtual `.venv`, sincroniza las dependencias y abre:
 
-- Backend: <http://localhost:8000> (documentación de la API en `/docs`)
+- Backend: <http://127.0.0.1:8000> (documentación de la API en `/docs`)
 - Frontend: <http://localhost:3000>
 
 Después, elige una carpeta de fotos con **Browse…** (o escribe su ruta completa), pulsa **Scan Folder** y empieza a revisar. Tienes más detalle en [QUICKSTART.md](QUICKSTART.md) y en la [guía de usuario](docs/USER_GUIDE.md).
@@ -55,7 +60,7 @@ Los nombres `cancellate` (descartadas) y `preferite` (favoritas) se mantienen en
 | Tecla | Acción |
 | --- | --- |
 | `←` / `→` | Foto anterior / siguiente |
-| `F` | Marcar o desmarcar favorita |
+| `F` o `*` | Marcar o desmarcar favorita |
 | `D` / `Supr` | Descartar (mover a `cancellate/`) |
 | `R` / `H` | Rotar 90° / voltear horizontalmente |
 | `V` | Alternar original / versión web |

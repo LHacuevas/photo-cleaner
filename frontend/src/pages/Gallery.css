@@ -152,12 +152,242 @@
 
 .thumbnail-strip {
   display: flex;
+  align-items: center;
   gap: 0.5rem;
-  padding: 0.6rem 1.25rem;
-  overflow-x: auto;
+  padding: 0.5rem 0.6rem;
   background: #1a1a1a;
   border-top: 1px solid #333;
-  max-height: 96px;
+  height: 92px;
+  flex-shrink: 0;
+}
+
+.strip-thumbs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 0.5rem;
+  padding: 4px 2px;
+  overflow: hidden;
+}
+
+.strip-page-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 56px;
+  flex-shrink: 0;
+  border: 1px solid #333;
+  border-radius: 6px;
+  background: #262626;
+  color: #ddd;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.strip-page-btn:hover:not(:disabled) {
+  background: #3b82f6;
+  color: #fff;
+}
+
+.strip-page-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.strip-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  min-width: 48px;
+}
+
+.strip-range {
+  font-size: 0.7rem;
+  color: #888;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.strip-current-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 1px 6px;
+  border: none;
+  border-radius: 4px;
+  background: #3b82f6;
+  color: #fff;
+  cursor: pointer;
+}
+
+/* Timeline scrubber under the thumbnails */
+.timeline {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  height: 40px;
+  padding: 0 0.75rem;
+  background: #141414;
+  border-top: 1px solid #2a2a2a;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.timeline-sort {
+  display: flex;
+  flex-shrink: 0;
+  border: 1px solid #333;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.timeline-sort button {
+  padding: 0.2rem 0.6rem;
+  border: none;
+  background: transparent;
+  color: #999;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.timeline-sort button.active {
+  background: #3b82f6;
+  color: #fff;
+}
+
+.timeline-track {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.timeline-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 4px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: #333;
+}
+
+.timeline-undated {
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  transform: translateY(-50%);
+  background: repeating-linear-gradient(45deg, #555 0 4px, #333 4px 8px);
+}
+
+.timeline-undated span {
+  position: absolute;
+  left: 4px;
+  bottom: 6px;
+  font-size: 0.65rem;
+  color: #777;
+  white-space: nowrap;
+}
+
+.timeline-mark {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  border-left: 1px solid #555;
+  pointer-events: none;
+}
+
+.timeline-mark span {
+  position: absolute;
+  left: 3px;
+  top: -3px;
+  font-size: 0.65rem;
+  color: #999;
+  white-space: nowrap;
+}
+
+.timeline-window {
+  position: absolute;
+  top: 50%;
+  height: 10px;
+  min-width: 3px;
+  transform: translateY(-50%);
+  border-radius: 3px;
+  background: rgba(59, 130, 246, 0.35);
+  pointer-events: none;
+}
+
+.timeline-handle {
+  position: absolute;
+  top: 50%;
+  width: 4px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background: #3b82f6;
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.8);
+  pointer-events: none;
+}
+
+.timeline-track.dragging .timeline-handle {
+  background: #93c5fd;
+}
+
+.timeline-preview {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 140px;
+  padding: 6px;
+  border: 1px solid #444;
+  border-radius: 8px;
+  background: rgba(20, 20, 20, 0.95);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+  font-size: 0.7rem;
+  color: #ccc;
+  pointer-events: none;
+  z-index: 950;
+}
+
+.timeline-preview img {
+  width: 128px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.timeline-preview strong {
+  color: #fff;
+  font-size: 0.75rem;
+}
+
+.timeline-preview span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-preview-position {
+  color: #777;
+}
+
+.timeline-current {
+  flex-shrink: 0;
+  min-width: 90px;
+  text-align: right;
+  font-size: 0.75rem;
+  color: #bbb;
+  white-space: nowrap;
 }
 
 .thumbnail {
@@ -397,7 +627,7 @@
 
 /* Keep the batch action bar above the thumbnail strip instead of covering it */
 .gallery-page .batch-action-bar {
-  bottom: 97px;
+  bottom: 132px; /* thumbnail strip (92px) + timeline (40px) */
 }
 
 /* Active position filter (from the map or "Nearby photos") */

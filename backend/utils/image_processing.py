@@ -431,10 +431,20 @@ class ImageProcessor:
         - archive: 1600px, medium quality (300-600 KB)
         - ultra: 1200px, lower quality (150-400 KB)
         """
+        size = ImageProcessor.WEB_SIZES.get(mode, 2048)
+        quality = ImageProcessor.WEB_QUALITY.get(mode, 3)
+        created = ImageProcessor.generate_resized(input_path, output_path, size, quality)
+        if created:
+            logger.info(f"Web version created: {output_path.name} ({mode})")
+        return created
+
+    @staticmethod
+    def generate_resized(input_path: Path, output_path: Path, size: int, quality: int) -> bool:
+        """
+        Copy of a photo with its long side reduced to `size` (never upscaled), FFmpeg
+        qscale `quality` (2..31, lower is better), the original's EXIF and file dates
+        """
         try:
-            size = ImageProcessor.WEB_SIZES.get(mode, 2048)
-            quality = ImageProcessor.WEB_QUALITY.get(mode, 3)
-            
             output_path.parent.mkdir(parents=True, exist_ok=True)
             
             # Web versions keep the original's metadata (date, camera, GPS...)
@@ -452,11 +462,10 @@ class ImageProcessor:
             
             if created:
                 copy_file_times(input_path, output_path)
-                logger.info(f"Web version created: {output_path.name} ({mode})")
             return created
-                
+
         except Exception as e:
-            logger.error(f"Error generating web version: {e}")
+            logger.error(f"Error generating reduced copy of {input_path.name}: {e}")
             return False
     
     @staticmethod

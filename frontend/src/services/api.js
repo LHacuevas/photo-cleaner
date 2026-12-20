@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -38,6 +38,9 @@ export const photosAPI = {
   toggleFavorite: (photoId) => api.post(`/photos/favorite/${photoId}`),
   delete: (photoId) => api.post(`/photos/delete/${photoId}`),
   restore: (photoId) => api.post(`/photos/restore/${photoId}`),
+  // For when the page is closing: a keepalive request outlives the tab, axios does not
+  deleteOnPageHide: (photoId) =>
+    fetch(`${API_BASE_URL}/photos/delete/${photoId}`, { method: 'POST', keepalive: true }),
   generateThumbs: (folderId) => api.post(`/photos/generate-thumbs/${folderId}`),
   generateWeb: (folderId, mode = 'web') => 
     api.post(`/photos/generate-web/${folderId}`, null, { params: { mode } }),
@@ -65,6 +68,8 @@ export const similarAPI = {
   selectBest: (groupId, photoId, deleteOthers = false) => 
     api.post(`/similar/group/${groupId}/select/${photoId}`, null, { params: { delete_others: deleteOthers } }),
   skipGroup: (groupId) => api.post(`/similar/group/${groupId}/skip`),
+  skipGroupOnPageHide: (groupId) =>
+    fetch(`${API_BASE_URL}/similar/group/${groupId}/skip`, { method: 'POST', keepalive: true }),
 };
 
 // Metadata API

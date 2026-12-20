@@ -19,13 +19,24 @@ import BatchActionBar from '../components/BatchActionBar';
 import PhotoViewer from '../components/PhotoViewer';
 import ProgressBar from '../components/ProgressBar';
 import ThumbnailStrip from '../components/ThumbnailStrip';
+import Timeline from '../components/Timeline';
 import { useToast } from '../components/Toast';
 import useBackgroundTask from '../hooks/useBackgroundTask';
+import useStripWindow from '../hooks/useStripWindow';
 import { NEARBY_RADII_KM, readPositionFilter, toQueryString } from '../utils/geo';
 import './Gallery.css';
 
 const PAGE_SIZE = 2000;
 const WEB_MODE = 'web';
+const SORT_STORAGE_KEY = 'gallery.sort';
+
+function storedSort() {
+  try {
+    return localStorage.getItem(SORT_STORAGE_KEY) === 'date' ? 'date' : 'name';
+  } catch {
+    return 'name';
+  }
+}
 
 function Gallery() {
   const { folderId } = useParams();
@@ -36,14 +47,20 @@ function Gallery() {
   // Optional position filter (from the map or "Nearby photos") and photo to open (?photo=ID)
   const positionFilter = readPositionFilter(searchParams);
   const favoritesOnly = searchParams.get('favorites') === '1';
+  // ?sort= wins; otherwise the last order chosen in this browser
+  const urlSort = searchParams.get('sort');
+  const sortMode = urlSort === 'date' || urlSort === 'name' ? urlSort : storedSort();
   const filterQuery = toQueryString({
     ...(positionFilter?.params || {}),
-    only_favorites: favoritesOnly ? 'true' : null
+    only_favorites: favoritesOnly ? 'true' : null,
+    sort: sortMode === 'date' ? 'date' : null
   });
   const focusId = Number(searchParams.get('photo')) || null;
 
   const [photos, setPhotos] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
+  // Filter/sort the loaded list belongs to: ?photo= must not be looked up in the previous list
+  const [listQuery, setListQuery] = useState(null);
   const [loading, setLoading] = useState(true);
   const [folderStats, setFolderStats] = useState(null);
   const [showWebVersion, setShowWebVersion] = useState(true);
@@ -70,10 +87,15 @@ function Gallery() {
     result: backgroundTaskResult
   } = useBackgroundTask();
 
+  // currentIndex is clamped by an effect, i.e. after the render where the list shrank:
+  // rendering uses a clamped copy so that render never reads past the end
+  const viewIndex = Math.min(currentIndex, Math.max(0, photos.length - 1));
+  const stripWindow = useStripWindow(viewIndex, photos.length);
+
   const generatingThumbs = backgroundTaskRunning && taskKind === 'thumbs';
   const generatingWeb = backgroundTaskRunning && taskKind === 'web';
   // The list only has summaries; metadata and web version details come from /get for the current photo
-  const currentSummary = photos[currentIndex];
+  const currentSummary = photos[viewIndex];
   const currentPhoto = currentSummary && photoDetails?.id === currentSummary.id
     ? { ...photoDetails, ...currentSummary }
     : currentSummary;
@@ -106,6 +128,7 @@ function Gallery() {
 
         if (progressive) {
           setPhotos(withoutRemoved(loaded));
+          setListQuery(filterQuery);
           setLoading(false);
         }
         if (page.length === 0) {
@@ -120,6 +143,7 @@ function Gallery() {
         return;
       }
       setPhotos(loaded);
+      setListQuery(filterQuery);
       const loadedIds = new Set(loaded.map((photo) => photo.id));
       setSelectedIds((prev) => new Set([...prev].filter((id) => loadedIds.has(id))));
     } catch (error) {
@@ -164,7 +188,7 @@ function Gallery() {
   // Jump to ?photo=ID once it has been loaded
   useEffect(() => {
     const focusKey = `${filterQuery}|${focusId}`;
-    if (!focusId || appliedFocusRef.current === focusKey) {
+    if (!focusId || appliedFocusRef.current === focusKey || listQuery !== filterQuery) {
       return;
     }
     const index = photos.findIndex((photo) => photo.id === focusId);
@@ -172,7 +196,7 @@ function Gallery() {
       setCurrentIndex(index);
       appliedFocusRef.current = focusKey;
     }
-  }, [photos, focusId, filterQuery]);
+  }, [photos, focusId, filterQuery, listQuery]);
 
   useEffect(() => {
     if (!currentSummary?.id) {
@@ -321,6 +345,29 @@ function Gallery() {
     setCurrentIndex((prev) => (prev < photos.length - 1 ? prev + 1 : 0));
   };
 
+  // Jump by one page of thumbnails (PageUp/PageDown)
+  const handleJumpPage = (direction) => {
+    setCurrentIndex((prev) => Math.max(0, Math.min(photos.length - 1, prev + direction * stripWindow.pageSize)));
+  };
+
+  const handleSortChange = (mode) => {
+    if (mode === sortMode) {
+      return;
+    }
+    try {
+      localStorage.setItem(SORT_STORAGE_KEY, mode);
+    } catch {
+      // private mode: the order still applies through the URL
+    }
+    // Keep the photo on screen after reordering
+    const next = new URLSearchParams(searchParams);
+    next.set('sort', mode);
+    if (currentPhoto) {
+      next.set('photo', currentPhoto.id);
+    }
+    setSearchParams(next, { replace: true });
+  };
+
   const handleToggleFavorite = async () => {
     try {
       const photo = photos[currentIndex];
@@ -416,7 +463,8 @@ function Gallery() {
       near_lon: longitude,
       radius_km: radiusKm,
       photo: photoId,
-      favorites: favoritesOnly ? 1 : null
+      favorites: favoritesOnly ? 1 : null,
+      sort: urlSort
     })}`);
   };
 
@@ -447,7 +495,12 @@ function Gallery() {
   keyHandlersRef.current = loading || photos.length === 0 ? null : {
     ArrowRight: handleNext,
     ArrowLeft: handlePrevious,
+    PageDown: () => handleJumpPage(1),
+    PageUp: () => handleJumpPage(-1),
+    Home: () => setCurrentIndex(0),
+    End: () => setCurrentIndex(photos.length - 1),
     f: handleToggleFavorite,
+    '*': handleToggleFavorite, // Shift++ on a Spanish keyboard, or the numeric keypad
     d: handleDelete,
     Delete: handleDelete,
     h: () => handleFlip('horizontal'),
@@ -468,10 +521,16 @@ function Gallery() {
       }
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       // Holding a key down must not delete or rotate photo after photo
-      if (event.repeat && !['ArrowLeft', 'ArrowRight'].includes(key)) {
+      if (event.repeat && !['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'].includes(key)) {
         return;
       }
-      keyHandlersRef.current?.[key]?.();
+      const handler = keyHandlersRef.current?.[key];
+      if (handler) {
+        if (key.startsWith('Page') || key === 'Home' || key === 'End') {
+          event.preventDefault(); // they would also scroll the info panel
+        }
+        handler();
+      }
     };
 
     window.addEventListener('keydown', handleKeyPress);
@@ -533,7 +592,7 @@ function Gallery() {
 
         <div className="gallery-info">
           <h2>{folderStats?.name || 'Gallery'}</h2>
-          <ProgressBar current={currentIndex + 1} total={photos.length} />
+          <ProgressBar current={viewIndex + 1} total={photos.length} />
           {taskId && (
             <span>
               Task {backgroundStatus || 'pending'} {backgroundTaskRunning ? `(${backgroundProgress}%)` : ''}
@@ -589,7 +648,7 @@ function Gallery() {
           <button
             className={`btn ${currentPhoto.is_favorite ? 'btn-warning' : 'btn-secondary'}`}
             onClick={handleToggleFavorite}
-            title="Favorite (F)"
+            title="Favorite (F or *)"
           >
             <Star size={20} fill={currentPhoto.is_favorite ? 'currentColor' : 'none'} />
           </button>
@@ -707,10 +766,21 @@ function Gallery() {
 
       <ThumbnailStrip
         photos={photos}
-        currentIndex={currentIndex}
+        currentIndex={viewIndex}
         selectedIds={selectedIds}
+        stripWindow={stripWindow}
         onSelect={setCurrentIndex}
         onToggleSelection={handleToggleSelection}
+      />
+
+      <Timeline
+        photos={photos}
+        currentIndex={viewIndex}
+        sortMode={sortMode}
+        onSortChange={handleSortChange}
+        windowStart={stripWindow.start}
+        windowSize={stripWindow.pageSize}
+        onSeek={setCurrentIndex}
       />
 
       <BatchActionBar

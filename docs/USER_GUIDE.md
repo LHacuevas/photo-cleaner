@@ -26,15 +26,17 @@ PHOTO_CLEANER_FFMPEG=C:/ffmpeg/bin/ffmpeg.exe
 
 ### Arrancar
 
-Haz doble clic en **`start.bat`**, en la carpeta principal del proyecto. El script:
+Haz doble clic en **`start.bat`**, en la carpeta principal del proyecto. Desde PowerShell, entra en esa carpeta y escribe `.\start.bat` (no `start` a secas: es otro comando de Windows, que pide un `FilePath`).
+
+El script no te pide ningún dato; la carpeta de fotos se elige después, dentro de la aplicación. Lo que hace es:
 
 1. Crea el entorno de Python `.venv` si no existe.
 2. Instala o actualiza las dependencias (la primera vez tarda unos minutos).
-3. Abre dos ventanas: **Photo Cleaner Backend** (servidor en <http://localhost:8000>) y **Photo Cleaner Frontend** (interfaz en <http://localhost:3000>).
+3. Abre dos ventanas: **Photo Cleaner Backend** (servidor en <http://127.0.0.1:8000>) y **Photo Cleaner Frontend** (interfaz en <http://localhost:3000>). Déjalas abiertas mientras uses la aplicación; la ventana de `start.bat` ya se puede cerrar.
 
 El navegador se abre solo en <http://localhost:3000>. Si no, ábrelo tú.
 
-Para comprobar que todo va bien, abre <http://localhost:8000/api/health>. Debe responder `"database": "connected"` y `"ffmpeg": "available"`.
+Para comprobar que todo va bien, abre <http://127.0.0.1:8000/api/health>. Debe responder `"database": "connected"` y `"ffmpeg": "available"`.
 
 Para **cerrar** la aplicación, cierra las dos ventanas de consola (backend y frontend).
 
@@ -103,7 +105,7 @@ Al escanear con **Include subfolders**, cualquier carpeta llamada `thumbs`, `web
 
 ## 3. La galería
 
-La galería muestra una foto grande, una tira de miniaturas abajo y una barra de botones arriba. Las fotos se ordenan por nombre de archivo (incluida la subcarpeta) y la navegación da la vuelta: después de la última viene la primera.
+La galería muestra una foto grande, una barra de botones arriba y, abajo, una tira de miniaturas y una barra temporal. Las fotos se ordenan por nombre de archivo (incluida la subcarpeta) o por fecha (ver «Barra temporal») y la navegación da la vuelta: después de la última viene la primera.
 
 ### Botones de la barra superior
 
@@ -123,6 +125,24 @@ La galería muestra una foto grande, una tira de miniaturas abajo y una barra de
 | Papelera (**Delete (D or Del)**) | Descarta la foto (la mueve a `cancellate/`) |
 
 Debajo del nombre de la carpeta, una barra muestra tu posición (`125 / 3400`). Mientras se generan miniaturas o versiones web aparece también el estado de la tarea y su porcentaje (por ejemplo `Task running (45%)`); al terminar, la galería se actualiza sola.
+
+### Tira de miniaturas
+
+La tira muestra una página de miniaturas: tantas como caben a lo ancho. Las flechas `‹` `›` de sus extremos y la rueda del ratón sobre la tira pasan de página **sin cambiar la foto que estás viendo**; haz clic en una miniatura para abrirla. Debajo de `›` se ve qué fotos muestra la página (por ejemplo `37–54`) y, si la foto actual ha quedado fuera, un botón con una diana para volver a ella. Al avanzar con `←` `→` la tira pasa de página sola cuando la foto actual llega al borde.
+
+Con el teclado, `Re Pág` / `Av Pág` saltan una página entera de fotos (y abren la foto correspondiente); `Inicio` / `Fin` van a la primera y a la última.
+
+### Barra temporal
+
+Bajo la tira hay una barra que representa toda la carpeta (o el filtro activo):
+
+- **Name / Date**, a la izquierda, elige el orden de la galería. Con **Date** las fotos se ordenan por fecha de captura y las que no tienen fecha van al final (tramo rayado «No date»). La elección se recuerda en este navegador, y al cambiarla sigues viendo la misma foto.
+- Con el orden por fecha, la barra marca dónde empieza cada año, cada mes o cada día, según el periodo que abarquen las fotos (años si son más de dos, días si son menos de dos meses).
+- Al pasar el ratón por encima o arrastrar, aparece la miniatura, la fecha y el nombre de la foto que hay en ese punto. Al hacer clic o soltar, se abre esa foto.
+- La raya azul es la foto actual; el tramo azul claro, la página que muestra la tira de miniaturas.
+- A la derecha se ve la fecha de la foto actual.
+
+Cada foto ocupa el mismo ancho en la barra, así que los periodos con muchas fotos ocupan más espacio que los periodos con pocas.
 
 ### Ver la foto
 
@@ -148,7 +168,7 @@ Si justo después de escanear ves `Resolution: ? x ?` y falta la fecha o la cám
 
 ### Favoritas
 
-Pulsa `F` o la estrella. La foto se marca y se copia a `preferite/`. Si la desmarcas, se borra esa copia (el original no se toca). En la tira de miniaturas, las favoritas llevan una estrella.
+Pulsa `F`, `*` o la estrella. La foto se marca y se copia a `preferite/`. Si la desmarcas, se borra esa copia (el original no se toca). En la tira de miniaturas, las favoritas llevan una estrella.
 
 Para revisar **solo las favoritas**, pulsa **Favorites** en la barra superior. Una barra amarilla indica el filtro y **Show all** lo quita. Si desmarcas una foto mientras estás en esta vista, desaparece de la lista. El filtro se combina con los del mapa: por ejemplo, **Nearby photos** con **Favorites** activo muestra solo las favoritas cercanas.
 
@@ -158,7 +178,7 @@ Pulsa `D`, `Supr` o la papelera. La foto se mueve a `cancellate/` junto con su m
 
 En el panel de información aparece el aviso «*nombre* moved to cancellate.» con el botón **Undo** (deshacer), que devuelve la foto a su sitio. El aviso se ve aunque el panel esté plegado. Solo se puede deshacer **el último** descarte.
 
-Para recuperar una foto descartada antes, consulta [Preguntas frecuentes](#9-preguntas-frecuentes-y-problemas).
+Para recuperar una foto descartada antes, consulta [Preguntas frecuentes](#10-preguntas-frecuentes-y-problemas).
 
 ### Rotar y voltear
 
@@ -178,7 +198,7 @@ En la tira de miniaturas, **Ctrl+clic** marca o desmarca una foto (aparece «OK�
 - **Delete:** las descarta todas. Pide confirmación («Move N photos to cancellate?»).
 - **Clear:** quita la selección.
 
-La tira solo dibuja unas 60 miniaturas a cada lado de la foto actual. Para seleccionar fotos lejanas, avanza hasta ellas.
+Para seleccionar fotos de otras páginas, pasa de página en la tira: la selección se mantiene.
 
 ### Avisos
 
@@ -198,20 +218,26 @@ Pulsa **Find Duplicates** en la galería. Photo Cleaner busca fotos casi idénti
 
 ### Revisar cada grupo
 
-Cada grupo muestra sus fotos en tarjetas numeradas, con nombre, resolución y tamaño. Cada tarjeta tiene su propio botón **Web** / **Original** si existe versión web.
+Cada grupo muestra sus fotos enteras, repartidas en la pantalla para que se vean lo más grandes posible, en tarjetas numeradas con nombre, resolución y tamaño. Cada tarjeta tiene su propio botón **Web** / **Original** si existe versión web.
 
-Para seleccionar fotos, haz clic en la tarjeta o en su casilla, o pulsa su número (`1` a `9`). Después elige:
+Sobre cada foto hay siempre una etiqueta con sus megapíxeles comparados con la mayor del grupo: verde **Largest** para la más grande, naranja si es algo menor y roja (por ejemplo «1.9 MP · 16% of largest») si tiene menos de la mitad de píxeles. Si el nombre del archivo es de WhatsApp (`IMG-20230512-WA0007.jpg`) aparece además **WhatsApp**; si no lo es, pero la foto es pequeña (lado largo de 1600 px o menos) y no tiene fecha EXIF, aparece **WhatsApp?**, porque suele ser una copia reenviada.
+
+Para elegir la foto que te quedas, pulsa su número (`1` a `9`) o haz clic en la tarjeta o en su casilla. Puedes elegir varias. Después:
 
 | Botón / tecla | Qué hace |
 | --- | --- |
-| **Delete Selected (N)** | Descarta las fotos seleccionadas y da el grupo por revisado |
-| **Delete Others** | Descarta las **no** seleccionadas (te quedas con las seleccionadas) y da el grupo por revisado |
-| **Skip Group (S)** / `S` | Da el grupo por revisado **sin borrar nada** |
+| **Keep selected, delete others** / `0` | Descarta las **no** seleccionadas (te quedas con las seleccionadas) |
+| **Delete selected** / `Supr` | Descarta las seleccionadas |
+| **Skip group** / `S` | Da el grupo por revisado **sin borrar nada** |
 | **Previous** / **Next**, `←` / `→` | Cambia de grupo sin marcarlo como revisado |
+| `Esc` | Quita la selección |
+| **Loupe** / `L` | Activa o desactiva la lupa (ver abajo) |
 
-Ambos botones de borrar piden confirmación y mueven las fotos a `cancellate/`, como en la galería. Aquí no hay **Undo**.
+**Lupa.** Con la lupa activada, al pasar el ratón por una foto aparece una lente en **todas** las fotos del grupo, sobre el mismo punto. Así comparas el mismo detalle (enfoque, ruido, compresión, ojos cerrados...) a la vez. La rueda del ratón o `+`/`-` cambian el aumento, de 1,5× a 12×. El aumento se cuenta sobre la foto tal como se ve en pantalla, así que una copia de menor resolución se ve más borrosa en la lente que el original.
 
-Cuando pasas del último grupo, aparece «All groups reviewed!» y vuelves a la galería.
+Al borrar no se pide confirmación: pasas directamente al grupo siguiente y cada foto borrada vuela, encogiéndose, hasta un panel en la esquina superior derecha. Allí se marca un momento con un check, que luego desaparece, y se queda 5 segundos con su número y su color original, junto a «Deleted 1, 3» y el botón **Undo** (o la tecla `Z`). Si deshaces, vuelves a ese grupo con la misma selección y no se toca nada. Si no, al acabar el plazo las fotos se mueven a `cancellate/`, como en la galería, y el grupo queda revisado. Si sales de la pantalla o cierras la pestaña dentro de esos 5 segundos, el borrado se hace igualmente.
+
+Después del último grupo aparece «All groups reviewed!», con el botón para volver a la galería (y aún puedes deshacer el último borrado).
 
 ### Qué conviene saber
 
@@ -260,7 +286,10 @@ Pulsa `?` en cualquier momento para ver la ayuda de atajos (`Esc` la cierra).
 | --- | --- | --- |
 | Inicio | `Intro` | Escanear la ruta escrita (**Scan Folder**) |
 | Galería | `←` / `→` | Foto anterior / siguiente |
-| Galería | `F` | Marcar o desmarcar favorita |
+| Galería | `Re Pág` / `Av Pág` | Retroceder / avanzar una página de miniaturas |
+| Galería | `Inicio` / `Fin` | Primera / última foto |
+| Galería | Rueda sobre la tira | Pasar página de miniaturas (sin cambiar de foto) |
+| Galería | `F` o `*` | Marcar o desmarcar favorita |
 | Galería | `D` o `Supr` | Descartar la foto (sin confirmación) |
 | Galería | `R` | Girar 90° a la derecha |
 | Galería | `H` | Voltear en horizontal |
@@ -353,7 +382,7 @@ El formato no admite giro sin pérdida (WebP con pérdida, GIF animado, HEIC, RA
 **El puerto 8000 o 3000 está ocupado.**
 
 - Puerto 3000 (frontend): Vite usa automáticamente el siguiente puerto libre (3001...) y abre el navegador en él. No tienes que hacer nada.
-- Puerto 8000 (backend): pon otro puerto en `backend/.env`, por ejemplo `PHOTO_CLEANER_PORT=8001`. Como la interfaz busca el backend en el 8000, crea también el archivo `frontend/.env` con `VITE_API_URL=http://localhost:8001/api`, y vuelve a arrancar con `start.bat`.
+- Puerto 8000 (backend): pon otro puerto en `backend/.env`, por ejemplo `PHOTO_CLEANER_PORT=8001`. Como la interfaz busca el backend en el 8000, crea también el archivo `frontend/.env` con `VITE_API_URL=http://127.0.0.1:8001/api`, y vuelve a arrancar con `start.bat`.
 
 **¿Cómo quito un proyecto de «Recent Projects»?**
 Desde la interfaz no se puede. La lista es solo un acceso rápido; no afecta a tus fotos.

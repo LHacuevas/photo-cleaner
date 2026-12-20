@@ -15,7 +15,7 @@ Documento de referencia para quien mantenga el código. Describe lo que hay en `
 
 ```text
 Navegador ── http://localhost:3000 ──► Vite + React (SPA)
-                                          │ axios → VITE_API_URL (por defecto http://localhost:8000/api)
+                                          │ axios → VITE_API_URL (por defecto http://127.0.0.1:8000/api)
                                           ▼
                               FastAPI / uvicorn (127.0.0.1:8000)
                               endpoints `def` → threadpool de FastAPI
@@ -69,7 +69,7 @@ Principios que el código mantiene:
 | `PHOTO_CLEANER_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` si `HOST` es de loopback; sin comprobación si no | Valores de la cabecera `Host` aceptados, separados por comas; cualquier otro recibe 403 (DNS rebinding). |
 | `PHOTO_CLEANER_FFMPEG` | sin definir | Ruta explícita a FFmpeg (ver 5.2). |
 
-En el frontend, `VITE_API_URL` (variable de Vite) define la URL base de la API; por defecto es `http://localhost:8000/api`.
+En el frontend, `VITE_API_URL` (variable de Vite) define la URL base de la API; por defecto es `http://127.0.0.1:8000/api`.
 
 `python main.py` arranca uvicorn con `reload=True`. El `lifespan` de la aplicación llama a `init_db()` antes de atender peticiones.
 
@@ -238,7 +238,7 @@ Como los miembros solo se comparan con la foto semilla, la distancia media puede
 
 ## 7. API REST
 
-Base `http://localhost:8000`. Todas las respuestas son JSON salvo `GET /api/photos/file`. Errores:
+Base `http://127.0.0.1:8000`. Todas las respuestas son JSON salvo `GET /api/photos/file`. Errores:
 
 - `HTTPException`: `{"detail": "..."}` con su código. Casi todos los endpoints convierten las excepciones inesperadas en **500** con `detail=str(e)`, pero dejan pasar las `HTTPException`, así que un 404 sigue siendo 404.
 - Validación de parámetros: **422** `{"error": true, "code": "VALIDATION_ERROR", "message", "details": {"errors": [{field, message, type}]}}`.
@@ -265,7 +265,7 @@ Base `http://localhost:8000`. Todas las respuestas son JSON salvo `GET /api/phot
 
 | Método | Ruta | Parámetros / cuerpo | Respuesta | Códigos |
 | --- | --- | --- | --- | --- |
-| GET | `/list/{folder_id}` | `skip ≥ 0` (0), `limit` 1–5000 (100), `only_favorites`, `only_deleted`; filtro de **zona** `min_lat`, `max_lat`, `min_lon`, `max_lon` (los cuatro; `min_lon > max_lon` = cruza el antimeridiano) o de **radio** `near_lat`, `near_lon`, `radius_km` (0 < r ≤ 20000, con `distance_km`) | `{total, skip, limit, photos: [{id, filename, is_favorite, is_deleted, has_thumb, has_web}]}`, ordenadas por `filename, id`. Solo lee la BD; `total` respeta los filtros. | 422 si un parámetro está fuera de rango; 400 si un filtro de posición está incompleto o `min_lat > max_lat` |
+| GET | `/list/{folder_id}` | `skip ≥ 0` (0), `limit` 1–5000 (100), `only_favorites`, `only_deleted`, `sort` (`name` \| `date`, por defecto `name`; otro valor → 422); filtro de **zona** `min_lat`, `max_lat`, `min_lon`, `max_lon` (los cuatro; `min_lon > max_lon` = cruza el antimeridiano) o de **radio** `near_lat`, `near_lon`, `radius_km` (0 < r ≤ 20000, con `distance_km`) | `{total, skip, limit, photos: [{id, filename, is_favorite, is_deleted, has_thumb, has_web, phash, date_taken}]}`, ordenadas por `filename, id` o, con `sort=date`, por `date_taken IS NULL, date_taken, filename, id` (sin fecha al final). Solo lee la BD; `total` respeta los filtros. | 422 si un parámetro está fuera de rango; 400 si un filtro de posición está incompleto o `min_lat > max_lat` |
 | GET | `/get/{photo_id}` | — | Detalle completo: columnas de archivo, estado, EXIF y GPS (sin altitud), más `web_size/web_width/web_height`. Sincroniza `has_thumb/has_web` con el disco y lo guarda (commit). | 404 |
 | GET | `/file/{photo_id}` | `thumb` (false), `prefer_web` (false) | Archivo. `thumb=true`: la miniatura. Si no: la versión web si existe y (`prefer_web` o TIFF/HEIC/RAW); si no, el original; TIFF/HEIC/RAW sin versión web → `render_jpeg`. Los derivados de TIFF/HEIC/RAW se sirven como `image/jpeg` | 404 si falta la miniatura o el original |
 | POST | `/favorite/{photo_id}` | — | `{id, is_favorite}` (alterna) | 404 |
@@ -325,7 +325,7 @@ src/
 ├── App.jsx              BrowserRouter > ToastProvider > KeyboardShortcuts + ErrorBoundary > Routes
 ├── pages/
 │   ├── Home.jsx         /                     escanear carpeta (con opción recursiva) y lista de proyectos
-│   ├── Gallery.jsx      /gallery/:folderId    visor, tira de miniaturas, acciones y lotes
+│   ├── Gallery.jsx      /gallery/:folderId    visor, tira de miniaturas, barra temporal, acciones y lotes
 │   └── Compare.jsx      /compare/:folderId    revisión de grupos de similares
 ├── components/          PhotoViewer, ThumbnailStrip, BatchActionBar, Toast, ErrorBoundary,
 │                        KeyboardShortcuts, ProgressBar
@@ -334,15 +334,17 @@ src/
 └── utils/format.js      formatFileSize
 ```
 
-- **`services/api.js`**: la base es `import.meta.env.VITE_API_URL || 'http://localhost:8000/api'`. `photosAPI.getFile` no hace ninguna petición: devuelve la URL para un `<img>`. `apiErrorMessage(error, fallback)` extrae `detail` o `message` de la respuesta del backend.
+- **`services/api.js`**: la base es `import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api'`. `photosAPI.getFile` no hace ninguna petición: devuelve la URL para un `<img>`. `apiErrorMessage(error, fallback)` extrae `detail` o `message` de la respuesta del backend.
 - **Gallery**:
   - Filtros de posición por URL (`utils/geo.js::readPositionFilter`): los parámetros de zona o radio se pasan tal cual a `/photos/list`, se muestra una barra con el filtro (con selector de radio para «Nearby photos») y `?photo=ID` sitúa la galería en esa foto en cuanto se carga. «View on map» (tecla `M`) abre `/map/:id?focus=ID`; «Nearby photos» abre la galería con `near_lat/near_lon/radius_km=1`.
   - **Carga paginada**: pide `/photos/list` de 2.000 en 2.000 (`PAGE_SIZE`; el backend admite hasta 5.000) hasta llegar a `total`. En la primera carga muestra cada página en cuanto llega (`progressive`); en las recargas solo sustituye la lista cuando está completa, para no perder la posición. Un contador de peticiones descarta las cargas que ya no son las más recientes.
   - **Detalle bajo demanda**: la lista solo contiene resúmenes. Para la foto actual se pide `/photos/get/{id}`, que se vuelve a pedir cuando cambia `imageRevision` tras rotar o voltear, y se combina con el resumen. La imagen principal usa `getFile(id, false, preferWeb)&rev=N` para evitar la caché del navegador.
   - Generación de miniaturas y versiones web con los endpoints `*-async` y `useBackgroundTask`; al terminar recarga la lista y las estadísticas. Si la consulta del estado falla (p. ej. 404 porque el backend se reinició y la tarea ya no existe), el hook deja de sondear y la galería muestra el error.
-  - Atajos: ←/→, `F` favorito, `D`/`Supr` borrar (con aviso para deshacer, que llama a `restore`), `R` rotar 90°, `H` voltear en horizontal, `V` alternar entre original y versión web. Se ignoran cuando el foco está en un `input` o un `textarea` y mientras está abierta la ayuda de atajos (`.keyboard-shortcuts-overlay`).
+  - Atajos: ←/→, `F` o `*` favorito, `D`/`Supr` borrar (con aviso para deshacer, que llama a `restore`), `R` rotar 90°, `H` voltear en horizontal, `V` alternar entre original y versión web. Se ignoran cuando el foco está en un `input` o un `textarea` y mientras está abierta la ayuda de atajos (`.keyboard-shortcuts-overlay`).
 - **PhotoViewer**: imagen con zoom por rueda (1–8×, en pasos de 0,15) y desplazamiento arrastrando. El zoom usa un listener nativo `wheel` con `{ passive: false }`, porque el `onWheel` de React es pasivo y no puede cancelar el scroll. Panel de información plegable (resolución y tamaño de la versión que se muestra, cámara, objetivo, fecha y GPS con un mapa de OpenStreetMap en `iframe`). El aviso para deshacer el borrado queda fuera de la parte plegable, así que se ve aunque el panel esté plegado.
-- **ThumbnailStrip**: solo pinta las miniaturas en una **ventana de ±60** alrededor de la foto actual (`STRIP_WINDOW`, como mucho 121 nodos), con `loading="lazy"`, y centra la miniatura activa. Ctrl/Cmd+clic alterna la selección. Si una foto no tiene miniatura, carga el archivo completo.
+- **ThumbnailStrip**: pinta **una página** de miniaturas, tantas como caben (medido con `ResizeObserver`), sin scroll. La ventana la lleva `hooks/useStripWindow.js`: sigue a la foto actual (si se sale por un borde, la página pasa a empezar o terminar en ella; si salta más de una página, la centra), pero `showPage(±1)` (flechas, rueda con umbral y pausa para trackpads) la mueve sin cambiar la foto, y `showCurrent` vuelve a ella. Solo se mueve sola cuando cambia la foto actual, para que pasar página no rebote. Ctrl/Cmd+clic alterna la selección. Si una foto no tiene miniatura, carga el archivo completo.
+- **Timeline** (`components/Timeline.jsx`): barra con un tramo de igual ancho por foto (posición = índice, no tiempo). Arrastre con pointer capture: mientras se arrastra se previsualiza (miniatura solo si `has_thumb`, para no descargar originales al pasar el ratón) y al soltar llama a `onSeek`. Con `sort=date` pinta marcas donde cambia el año, el mes o el día (según el periodo: ≥ 2 años, ≥ 60 días o menos), descarta las que quedarían a menos de 56 px de la anterior y raya el tramo final sin fecha. Muestra también la foto actual y la página de la tira. El selector Name/Date escribe `?sort=` (y `?photo=` con la foto actual) y lo recuerda en `localStorage` (`gallery.sort`).
+- **Gallery**: `?photo=ID` solo se busca en la lista cargada para el filtro y el orden actuales (`listQuery`); antes se podía aplicar sobre la lista anterior y dejar el índice fuera de rango. El render usa un índice acotado (`viewIndex`) porque el efecto que acota `currentIndex` corre después del render en el que la lista se acorta.
 - **BatchActionBar**: aparece cuando hay selección; las acciones son favorito, borrar (con confirmación) y limpiar la selección, y van a `/photos/batch-operation`.
 - **Compare**: pide los grupos pendientes y el detalle de cada uno, descartando las fotos ya borradas y los grupos que se quedan con menos de 2. Si no queda ninguno, lanza `similar/analyze`, espera a que termine mostrando el progreso, agrupa (`threshold` 5) y vuelve a pedirlos. «Delete Selected» y «Delete Others» borran con `/photos/delete` y después marcan el grupo como revisado con `skip`; no usan `select`, así que `selected_photo_id` no se guarda desde la UI. Atajos (desactivados mientras está abierta la ayuda): `1`–`9` seleccionan, ←/→ cambian de grupo, `S` salta el grupo.
 - **MapView** (`pages/MapView.jsx`, ruta `/map/:folderId`, cargada con `React.lazy`): pide `/metadata/gps-map` y pinta un `L.circleMarker` por foto dentro de un `L.markerClusterGroup` con `chunkedLoading`. El encuadre inicial (o el popup de `?focus=ID`) se hace en `chunkProgress` cuando se han procesado todos los marcadores, en el tick siguiente, porque markercluster avisa antes de terminar de montar el árbol. El popup (miniatura, nombre, fecha y «Open in gallery» → `/gallery/:id?photo=ID`) se construye bajo demanda. «Select area» desactiva el arrastre del mapa y dibuja un `Rectangle` con mousedown/move/up; «Use visible area» usa `map.getBounds()`. La zona se convierte con `utils/geo.js::boundsToArea`, que normaliza las copias del mundo y el antimeridiano. El recuento se hace en el cliente con la misma regla que el backend (`isInArea`), y «Open in gallery» navega a `/gallery/:id?min_lat=…`. El buscador llama a `geoAPI.searchPlaces` y hace `flyToBounds` a la `bbox` elegida.

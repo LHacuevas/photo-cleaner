@@ -45,7 +45,7 @@ npm start
 | `PHOTO_CLEANER_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` si se escucha en local; sin comprobar en la LAN | Valores de `Host` aceptados (protege contra DNS rebinding) |
 | `PHOTO_CLEANER_FFMPEG` | búsqueda automática | Ruta explícita a `ffmpeg.exe` |
 
-En el frontend, `VITE_API_URL` (en `frontend/.env.local`, por ejemplo) cambia la URL de la API. Por defecto es `http://localhost:8000/api`.
+En el frontend, `VITE_API_URL` (en `frontend/.env.local`, por ejemplo) cambia la URL de la API. Por defecto es `http://127.0.0.1:8000/api`.
 
 ## Tests y lint
 
@@ -120,7 +120,7 @@ frontend/
 ├── index.html, vite.config.js, eslint.config.js
 └── src/
     ├── pages/           # Home, Gallery, Compare
-    ├── components/      # PhotoViewer, ThumbnailStrip, BatchActionBar, Toast, ErrorBoundary...
+    ├── components/      # PhotoViewer, ThumbnailStrip, Timeline, BatchActionBar, Toast, ErrorBoundary...
     ├── hooks/           # useBackgroundTask
     ├── services/api.js  # Cliente axios
     └── utils/           # format
