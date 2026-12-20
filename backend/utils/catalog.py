@@ -7,12 +7,12 @@ marked 'error' with the message, keeping what was known about it before.
 """
 
 import hashlib
-import logging
 import os
 import shutil
 import sys
 import threading
 import uuid as uuid_lib
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -21,7 +21,7 @@ from typing import Callable, Optional
 
 import imagehash
 import piexif
-from PIL import ImageOps
+from PIL import ImageOps, UnidentifiedImageError
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -29,7 +29,6 @@ from config import CATALOG_CACHE_DIR
 from database import Asset, Copy, Volume, utcnow
 from utils.image_processing import HEIF_EXTENSIONS, RAW_EXTENSIONS, ImageProcessor, _to_8bit_rgb, open_image
 
-logger = logging.getLogger(__name__)
 
 PHOTO_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tif', '.tiff', '.webp'} | HEIF_EXTENSIONS | RAW_EXTENSIONS
 VIDEO_EXTENSIONS = {
@@ -52,6 +51,25 @@ THUMB_QUALITY = 80
 
 OK, MISSING, ERROR = 'ok', 'falta', 'error'
 UNREADABLE_IMAGE = 'No se puede abrir como imagen'
+EMPTY_FILE = 'Archivo vacío (0 bytes)'
+EMPTY_SHA256 = hashlib.sha256().hexdigest()
+
+# Why a photo does not open (counted by kind during a scan)
+ZEROS, UNKNOWN_FORMAT, TRUNCATED, OTHER_DAMAGE = 'a ceros', 'formato no reconocido', 'cortada', 'otro fallo'
+
+
+def is_empty(copy) -> bool:
+    """A 0-byte file: usually a copy that never finished, its content is lost on this disk"""
+    return copy.size == 0
+
+
+def is_damaged(copy) -> bool:
+    return bool(copy.error) and copy.error.startswith(UNREADABLE_IMAGE)
+
+
+def is_flagged(copy) -> bool:
+    """Readable but useless: empty, or a photo that does not open. Worth recovering from another disk"""
+    return copy.status == OK and (is_empty(copy) or is_damaged(copy))
 
 
 class CatalogError(Exception):
@@ -144,18 +162,42 @@ def _preview(path: Path, sha256: str) -> dict:
     return {'phash': str(imagehash.phash(small)), 'dhash': str(imagehash.dhash(small))}
 
 
+def _image_problem(path: Path, error: Exception) -> tuple[str, str]:
+    """(kind, detail) of why a photo does not open"""
+    try:
+        with open(path, 'rb') as f:
+            head = f.read(64 * 1024)
+        if head and not head.strip(b'\x00'):
+            return ZEROS, 'el principio del archivo son todo ceros (copia que no se completó)'
+    except OSError:
+        pass
+    if isinstance(error, UnidentifiedImageError):
+        return UNKNOWN_FORMAT, 'formato no reconocido'
+    text = str(error)
+    if 'truncated' in text.lower() or 'premature end' in text.lower():
+        return TRUNCATED, f'imagen cortada ({text})'
+    return OTHER_DAMAGE, f'{type(error).__name__}: {text}'[:300]
+
+
 def photo_metadata(path: Path, sha256: str) -> dict:
-    """Dimensions, EXIF, time zone offset, perceptual hashes and thumbnail; empty values if unreadable"""
+    """
+    Dimensions, EXIF, time zone offset, perceptual hashes and thumbnail. A photo that does not
+    open comes back with readable=False and why (`problem`, `problem_kind`), never as a log line.
+    """
+    try:
+        preview = _preview(path, sha256)
+    except Exception as e:
+        kind, detail = _image_problem(path, e)
+        # A cut photo may still keep its EXIF date and camera: they help to find the good copy
+        exif = ImageProcessor.extract_exif(path) if kind in (TRUNCATED, OTHER_DAMAGE) else {}
+        return {'readable': False, 'problem_kind': kind, 'problem': detail, **{
+            key: exif.get(key) for key in ('date_taken', 'camera_make', 'camera_model', 'lens_model',
+                                           'gps_latitude', 'gps_longitude', 'gps_altitude')}}
+
     info = ImageProcessor.get_image_info(path)
     exif = ImageProcessor.extract_exif(path)
-    preview = {}
-    if info:
-        try:
-            preview = _preview(path, sha256)
-        except Exception as e:
-            logger.warning(f"No se puede hacer la miniatura de {path}: {e}")
     return {
-        'readable': bool(preview),
+        'readable': True,
         'format': info and info['format'],
         'width': info and info['width'],
         'height': info and info['height'],
@@ -214,12 +256,14 @@ def analyze_file(entry: FileEntry) -> dict:
         data = {'sha256': sha256_file(entry.path), 'kind': file_kind(entry.path)}
     except OSError as e:
         return {'error': f"{type(e).__name__}: {e.strerror or e}"}
-    if data['kind'] == 'photo':
+    if data['sha256'] == EMPTY_SHA256:
+        data['empty'] = True  # nothing to open: it is not a damaged photo, it has no content at all
+    elif data['kind'] == 'photo':
         try:
             data['meta'] = photo_metadata(entry.path, data['sha256'])
         except Exception as e:  # metadata is a bonus: the hash already identifies the file
-            logger.warning(f"Sin metadatos para {entry.path}: {e}")
-            data['meta'] = {'readable': False}
+            data['meta'] = {'readable': False, 'problem_kind': OTHER_DAMAGE,
+                            'problem': f'{type(e).__name__}: {e}'[:300]}
     return data
 
 
@@ -277,7 +321,10 @@ class ScanResult:
     new: int = 0
     changed: int = 0          # same path, different content than last time
     errors: int = 0           # files that could not be read
+    empty: int = 0            # 0-byte files
     damaged_images: int = 0   # readable files that do not open as images
+    damage_kinds: Counter = field(default_factory=Counter)
+    problems: list = field(default_factory=list)  # (rel_path, size, what is wrong) of the files read
     missing: int = 0          # catalogued under the scanned folder, no longer there
     moved: int = 0            # recognised at a new path without reading them again
     new_assets: int = 0
@@ -285,7 +332,8 @@ class ScanResult:
     unreadable_dirs: list = field(default_factory=list)
 
 
-Progress = Callable[[int, int, int, int], None]  # done, total, bytes done, bytes total
+# done, total, bytes done, bytes total, result so far (for its problem counters)
+Progress = Callable[[int, int, int, int, 'ScanResult'], None]
 
 
 def _is_under(rel_path: str, prefix: str) -> bool:
@@ -330,6 +378,7 @@ def _record(db: Session, volume: Volume, copy: Optional[Copy], entry: FileEntry,
         copy.status = ERROR
         copy.error = data['error']
         result.errors += 1
+        result.problems.append((entry.rel_path, entry.size, copy.error))
         return copy
 
     if copy.sha256 and copy.sha256 != data['sha256']:
@@ -339,9 +388,15 @@ def _record(db: Session, volume: Volume, copy: Optional[Copy], entry: FileEntry,
     copy.status = OK
     copy.verified_at = utcnow()
     copy.error = None
-    if data['kind'] == 'photo' and not data['meta'].get('readable'):
-        copy.error = UNREADABLE_IMAGE
+    if data.get('empty'):
+        copy.error = EMPTY_FILE
+        result.empty += 1
+    elif data['kind'] == 'photo' and not data['meta'].get('readable'):
+        copy.error = f"{UNREADABLE_IMAGE}: {data['meta'].get('problem', 'motivo desconocido')}"
         result.damaged_images += 1
+        result.damage_kinds[data['meta'].get('problem_kind', OTHER_DAMAGE)] += 1
+    if copy.error:
+        result.problems.append((entry.rel_path, entry.size, copy.error))
     return copy
 
 
@@ -404,9 +459,12 @@ def scan(db: Session, path: Path, name: Optional[str] = None, role: Optional[str
     found = {e.rel_path for e in entries}
     moved_from = _moved_candidates(all_copies, found)
 
-    def needs_thumbnail(copy: Copy) -> bool:
-        return (copy.sha256 in photo_shas and copy.error != UNREADABLE_IMAGE
-                and not thumb_path(copy.sha256).exists())
+    def needs_reading(copy: Copy) -> bool:
+        # Flagged files are read again every time: a failure may have been a passing disk hiccup,
+        # and every scan's report must list them. They are few, and empty ones cost nothing.
+        if copy.error:
+            return True
+        return copy.sha256 in photo_shas and not thumb_path(copy.sha256).exists()
 
     pending = []
     for entry in entries:
@@ -420,7 +478,7 @@ def scan(db: Session, path: Path, name: Optional[str] = None, role: Optional[str
                 result.moved += 1
         if (copy is not None and copy.status == OK and copy.sha256
                 and copy.size == entry.size and copy.mtime_ns == entry.mtime_ns
-                and not needs_thumbnail(copy)):
+                and not needs_reading(copy)):
             copy.last_seen = seen_at
             result.unchanged += 1
         else:
@@ -429,7 +487,7 @@ def scan(db: Session, path: Path, name: Optional[str] = None, role: Optional[str
 
     total_bytes = sum(e.size for e in pending)
     if progress:
-        progress(0, len(pending), 0, total_bytes)
+        progress(0, len(pending), 0, total_bytes, result)
 
     # Not a `with` block: on Ctrl+C the queued files must be dropped, not read to the end
     pool = ThreadPoolExecutor(max_workers=max(1, workers))
@@ -441,14 +499,11 @@ def scan(db: Session, path: Path, name: Optional[str] = None, role: Optional[str
             result.bytes_hashed += entry.size
             if done % COMMIT_EVERY == 0:
                 db.commit()
-                if progress:
-                    progress(done, len(pending), result.bytes_hashed, total_bytes)
+            if progress:  # every file: the progress line decides how often to redraw
+                progress(done, len(pending), result.bytes_hashed, total_bytes, result)
         db.commit()
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
-
-    if progress and pending:
-        progress(len(pending), len(pending), result.bytes_hashed, total_bytes)
 
     # Only after a complete pass: whatever was not found under the scanned folder is gone
     for rel_path, copy in existing.items():
@@ -465,7 +520,7 @@ def scan(db: Session, path: Path, name: Optional[str] = None, role: Optional[str
 
 @dataclass
 class CompareRow:
-    situation: str      # solo_en_A | solo_en_B | ilegible | imagen_dañada
+    situation: str      # solo_en_A | solo_en_B | ilegible | vacío | imagen_dañada
     volume: str
     rel_path: str
     kind: Optional[str]
@@ -486,6 +541,7 @@ class Comparison:
     only_a: int = 0
     only_b: int = 0
     unreadable: int = 0
+    empty: int = 0                # 0-byte files
     damaged_images: int = 0
     missing: int = 0              # catalogued but no longer found at the last scan
     duplicates_a: int = 0         # extra copies of the same content inside A
@@ -494,7 +550,8 @@ class Comparison:
 
     @property
     def identical(self) -> bool:
-        return not (self.only_a or self.only_b or self.unreadable or self.damaged_images or self.missing)
+        return not (self.only_a or self.only_b or self.unreadable or self.empty or self.damaged_images
+                    or self.missing)
 
 
 def _strip_prefix(rel_path: str, prefix: str) -> str:
@@ -511,6 +568,19 @@ def _load_side(db: Session, volume: Volume, prefix: str):
     return [(c, a) for c, a in rows if _is_under(c.rel_path, prefix)]
 
 
+def _recovery_note(relative: str, other_volume: Volume, other_path: dict, other_name: dict) -> str:
+    """Where the other disk has a good file to replace an empty or damaged one"""
+    same = other_path.get(relative.lower())
+    if same is not None and not is_flagged(same):
+        return f"en {other_volume.name} está bien, en la misma ruta"
+    candidates = other_name.get(PurePosixPath(relative).name.lower(), [])
+    if candidates:
+        more = f" (y {len(candidates) - 1} más)" if len(candidates) > 1 else ""
+        return (f"en {other_volume.name} hay un archivo bueno con el mismo nombre: "
+                f"{candidates[0].rel_path}{more}; comprueba que es la misma foto")
+    return f"en {other_volume.name} no hay una copia buena con esa ruta ni ese nombre"
+
+
 def compare(db: Session, name_a: str, name_b: str, prefix_a: str = '', prefix_b: str = '') -> Comparison:
     """
     Compare the contents of two catalogued disks (or a folder of each) by sha256: what is
@@ -524,7 +594,7 @@ def compare(db: Session, name_a: str, name_b: str, prefix_a: str = '', prefix_b:
 
     sides = {}
     for label, volume, prefix in (('A', volume_a, prefix_a), ('B', volume_b, prefix_b)):
-        by_sha, by_path, by_photo, present = {}, {}, {}, []
+        by_sha, by_path, by_photo, by_name, present, flagged = {}, {}, {}, {}, [], []
         for copy, asset in _load_side(db, volume, prefix):
             relative = _strip_prefix(copy.rel_path, prefix)
             if copy.status == MISSING:
@@ -535,16 +605,22 @@ def compare(db: Session, name_a: str, name_b: str, prefix_a: str = '', prefix_b:
                 result.rows.append(CompareRow('ilegible', volume.name, copy.rel_path, asset and asset.kind,
                                               copy.size, asset and asset.date_taken, copy.error or ''))
                 continue
+            if is_empty(copy):
+                # All empty files share one (empty) content: they must not count as copies of anything
+                result.empty += 1
+                flagged.append(('vacío', copy, asset, relative))
+                continue
             present.append((copy, asset, relative))
             by_sha.setdefault(copy.sha256, []).append(copy)
             by_path[relative.lower()] = copy
             if asset.phash and asset.date_taken:
                 by_photo.setdefault((asset.phash, asset.date_taken), copy)
-            if copy.error == UNREADABLE_IMAGE:
+            if is_damaged(copy):
                 result.damaged_images += 1
-                result.rows.append(CompareRow('imagen_dañada', volume.name, copy.rel_path, asset.kind,
-                                              copy.size, asset.date_taken, copy.error))
-        sides[label] = (volume, present, by_sha, by_path, by_photo)
+                flagged.append(('imagen_dañada', copy, asset, relative))
+            else:
+                by_name.setdefault(PurePosixPath(relative).name.lower(), []).append(copy)
+        sides[label] = (volume, present, by_sha, by_path, by_photo, by_name, flagged)
 
         files = len(present)
         size = sum(c.size or 0 for c, _, _ in present)
@@ -557,8 +633,14 @@ def compare(db: Session, name_a: str, name_b: str, prefix_a: str = '', prefix_b:
     result.common = len(sides['A'][2].keys() & sides['B'][2].keys())
 
     for label, other_label in (('A', 'B'), ('B', 'A')):
-        volume, present, by_sha, _, _ = sides[label]
-        other_volume, _, other_sha, other_path, other_photo = sides[other_label]
+        volume, present, by_sha, _, _, _, flagged = sides[label]
+        other_volume, _, other_sha, other_path, other_photo, other_name, _ = sides[other_label]
+        for situation, copy, asset, relative in flagged:
+            note = _recovery_note(relative, other_volume, other_path, other_name)
+            if situation == 'imagen_dañada':
+                note = f"{copy.error}; {note}"
+            result.rows.append(CompareRow(situation, volume.name, copy.rel_path, asset and asset.kind,
+                                          copy.size, asset and asset.date_taken, note))
         for copy, asset, relative in present:
             if copy.sha256 in other_sha:
                 continue
@@ -578,7 +660,7 @@ def compare(db: Session, name_a: str, name_b: str, prefix_a: str = '', prefix_b:
             else:
                 result.only_b += 1
 
-    order = {'ilegible': 0, 'imagen_dañada': 1, 'solo_en_A': 2, 'solo_en_B': 3}
+    order = {'ilegible': 0, 'vacío': 1, 'imagen_dañada': 2, 'solo_en_A': 3, 'solo_en_B': 4}
     result.rows.sort(key=lambda r: (order.get(r.situation, 9), r.rel_path.lower()))
     return result
 
@@ -596,6 +678,7 @@ class VolumeStatus:
     bytes: int
     errors: int
     missing: int
+    flagged: int = 0     # readable but empty, or photos that do not open
 
 
 @dataclass
@@ -614,8 +697,12 @@ def status(db: Session) -> CatalogStatus:
         )
         size = db.query(func.coalesce(func.sum(Copy.size), 0)).filter(
             Copy.volume_id == volume.id, Copy.status == OK).scalar()
+        flagged = db.query(func.count(Copy.id)).filter(
+            Copy.volume_id == volume.id, Copy.status == OK,
+            (Copy.size == 0) | Copy.error.like(f"{UNREADABLE_IMAGE}%")).scalar()
         volumes.append(VolumeStatus(volume.name, volume.role, volume.serial, volume.label, volume.last_scanned,
-                                    counts.get(OK, 0), size, counts.get(ERROR, 0), counts.get(MISSING, 0)))
+                                    counts.get(OK, 0), size, counts.get(ERROR, 0), counts.get(MISSING, 0),
+                                    flagged))
 
     assets_by_kind = dict(db.query(Asset.kind, func.count(Asset.id)).group_by(Asset.kind))
 
@@ -628,13 +715,13 @@ def status(db: Session) -> CatalogStatus:
     single = dict(
         db.query(Asset.kind, func.count(Asset.id))
         .join(readable_volumes, readable_volumes.c.asset_id == Asset.id)
-        .filter(readable_volumes.c.n == 1)
+        .filter(readable_volumes.c.n == 1, Asset.sha256 != EMPTY_SHA256)
         .group_by(Asset.kind)
     )
     none = dict(
         db.query(Asset.kind, func.count(Asset.id))
         .outerjoin(readable_volumes, readable_volumes.c.asset_id == Asset.id)
-        .filter(readable_volumes.c.asset_id.is_(None))
+        .filter(readable_volumes.c.asset_id.is_(None), Asset.sha256 != EMPTY_SHA256)
         .group_by(Asset.kind)
     )
     return CatalogStatus(volumes, assets_by_kind, single, none)
@@ -653,7 +740,7 @@ def single_copy_files(db: Session, kind: Optional[str] = None) -> list[tuple[str
         .join(Copy, Copy.volume_id == Volume.id)
         .join(readable_volumes, readable_volumes.c.asset_id == Copy.asset_id)
         .join(Asset, Asset.id == Copy.asset_id)
-        .filter(readable_volumes.c.n == 1, Copy.status == OK)
+        .filter(readable_volumes.c.n == 1, Copy.status == OK, Asset.sha256 != EMPTY_SHA256)
     )
     if kind:
         query = query.filter(Asset.kind == kind)

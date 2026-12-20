@@ -285,9 +285,95 @@ def test_damaged_image_is_catalogued_and_flagged(db, disks):
 
     result = catalog.scan(db, disk_a, name="Disco A")
 
-    assert result.damaged_images == 1
+    assert result.damaged_images == 1 and result.damage_kinds == {catalog.TRUNCATED: 1}
     copy = copies_of(db, "Disco A")["rota.jpg"]
-    assert copy.status == "ok" and copy.error == catalog.UNREADABLE_IMAGE and copy.sha256
+    assert copy.status == "ok" and copy.error.startswith(catalog.UNREADABLE_IMAGE) and copy.sha256
+    assert "cortada" in copy.error
+    assert result.problems == [("rota.jpg", copy.size, copy.error)]
+
+
+def test_empty_and_zero_filled_files_are_told_apart_from_damaged_photos(db, disks, caplog):
+    disk_a, _ = disks
+    (disk_a / "IMG-20170830-WA0005.jpg").write_bytes(b"")
+    (disk_a / "VID_1.mp4").write_bytes(b"")
+    (disk_a / "ceros.jpg").write_bytes(bytes(5000))
+    (disk_a / "texto.jpg").write_text("esto no es una foto")
+
+    result = catalog.scan(db, disk_a, name="Disco A")
+
+    assert result.empty == 2
+    assert result.damaged_images == 2
+    assert result.damage_kinds == {catalog.ZEROS: 1, catalog.UNKNOWN_FORMAT: 1}
+    copies = copies_of(db, "Disco A")
+    assert copies["IMG-20170830-WA0005.jpg"].error == catalog.EMPTY_FILE
+    assert copies["VID_1.mp4"].error == catalog.EMPTY_FILE
+    assert "ceros" in copies["ceros.jpg"].error
+    assert len(result.problems) == 4
+    assert not [r for r in caplog.records if r.levelname in ("WARNING", "ERROR")]  # counted, not logged
+
+
+def test_flagged_files_are_read_again_on_rescan(db, disks, monkeypatch):
+    disk_a, _ = disks
+    fill_disk(disk_a)
+    (disk_a / "vacio.jpg").write_bytes(b"")
+    catalog.scan(db, disk_a, name="Disco A")
+
+    read = []
+    real_analyze = catalog.analyze_file
+    monkeypatch.setattr(catalog, 'analyze_file', lambda entry: read.append(entry.rel_path) or real_analyze(entry))
+    result = catalog.scan(db, disk_a)
+
+    assert read == ["vacio.jpg"] and result.empty == 1
+
+
+def test_compare_points_to_the_good_copy_of_empty_or_damaged_files(db, disks):
+    disk_a, disk_b = disks
+    photos_a = fill_disk(disk_a)
+    good = (photos_a / "IMG_1.jpg").read_bytes()
+    (photos_a / "IMG_1.jpg").write_bytes(b"")                    # empty here, good at the same path on B
+    (photos_a / "IMG-WA0005.jpg").write_bytes(b"")               # empty, good under another folder on B
+    (photos_a / "IMG-WA0009.jpg").write_bytes(b"")               # empty on both
+    (photos_a / "IMG_2.jpg").write_bytes(bytes(3000))            # zero-filled, nowhere good
+    photos_b = disk_b / "2024/2024-05"
+    photos_b.mkdir(parents=True)
+    (photos_b / "IMG_1.jpg").write_bytes(good)
+    (disk_b / "WhatsApp").mkdir()
+    make_scene(3).save(disk_b / "WhatsApp" / "IMG-WA0005.jpg")
+    (disk_b / "IMG-WA0009.jpg").write_bytes(b"")
+    catalog.scan(db, disk_a, name="Disco A")
+    catalog.scan(db, disk_b, name="Disco B")
+
+    result = catalog.compare(db, "Disco A", "Disco B")
+
+    assert (result.empty, result.damaged_images) == (4, 1)
+    notes = {(r.situation, r.volume, r.rel_path): r.note for r in result.rows}
+    assert "está bien, en la misma ruta" in notes[("vacío", "Disco A", "2024/2024-05/IMG_1.jpg")]
+    assert "WhatsApp/IMG-WA0005.jpg" in notes[("vacío", "Disco A", "2024/2024-05/IMG-WA0005.jpg")]
+    assert "no hay una copia buena" in notes[("vacío", "Disco A", "2024/2024-05/IMG-WA0009.jpg")]
+    assert "no hay una copia buena" in notes[("vacío", "Disco B", "IMG-WA0009.jpg")]
+    assert "ceros" in notes[("imagen_dañada", "Disco A", "2024/2024-05/IMG_2.jpg")]
+    # The empty files do not make the empty content look like it is on both disks
+    assert ("solo_en_B", "2024/2024-05/IMG_1.jpg") in {(r.situation, r.rel_path) for r in result.rows}
+    assert result.common == 0  # the empty IMG-WA0009.jpg on both disks is not a shared content
+
+
+def test_progress_line_shows_time_spent_and_problems(monkeypatch, capsys):
+    clock = iter([0.0, 30.0, 40.0, 40.1, 100.0])
+    monkeypatch.setattr(catalog_cli.time, 'monotonic', lambda: next(clock))
+    line = catalog_cli.ProgressLine()
+    result = catalog.ScanResult(volume="A", root="A:/", empty=3, damaged_images=1)
+
+    line(0, 10, 0, 10_000_000, result)        # listing took 30 s
+    line(1, 10, 1_000_000, 10_000_000, result)
+    line(2, 10, 2_000_000, 10_000_000, result)  # too soon: not redrawn
+    line(10, 10, 10_000_000, 10_000_000, result)
+
+    out = capsys.readouterr().out
+    assert "Listado en 30 s: 10 archivos por leer" in out
+    assert "1/10 archivos · 1.0 MB de 10.0 MB · llevas 10 s · 100.0 KB/s · quedan ~1 min 30 s" in out
+    assert "¡3 vacíos, 1 dañadas!" in out
+    assert "2/10" not in out
+    assert "10/10 archivos · 10.0 MB de 10.0 MB · llevas 1 min 10 s" in out
 
 
 def test_same_content_in_different_folders_is_identical(db, disks):

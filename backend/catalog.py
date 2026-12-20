@@ -27,7 +27,9 @@ Uso (desde backend/):
 
 import argparse
 import csv
+import logging
 import re
+import shutil
 import sys
 import time
 from datetime import datetime
@@ -53,36 +55,86 @@ def _duration(seconds: float) -> str:
     if seconds >= 3600:
         return f"{seconds // 3600} h {seconds % 3600 // 60:02d} min"
     if seconds >= 60:
-        return f"{seconds // 60} min"
+        return f"{seconds // 60} min {seconds % 60:02d} s"
     return f"{seconds} s"
 
 
-class ProgressLine:
-    def __init__(self):
-        self.started = time.monotonic()
+def _problem_counts(result) -> list[str]:
+    counts = [(result.empty, 'vacíos'), (result.damaged_images, 'dañadas'), (result.errors, 'ilegibles')]
+    return [f"{n} {what}" for n, what in counts if n]
 
-    def __call__(self, done: int, total: int, bytes_done: int, bytes_total: int):
+
+class ProgressLine:
+    """
+    One line rewritten in place: files and bytes read, time spent, speed, time left and the
+    problems found so far. Redrawn at most twice a second, whatever the size of the files.
+    """
+
+    def __init__(self, every: float = 0.5):
+        self.started = time.monotonic()
+        self.reading_started = None
+        self.last_drawn = 0.0
+        self.every = every
+        self.width = 0
+
+    def __call__(self, done: int, total: int, bytes_done: int, bytes_total: int, result=None):
+        now = time.monotonic()
         if done == 0:
             # Listing the disk comes first and can take minutes: it must not count in the speed
-            self.started = time.monotonic()
-            print(f"  {total} archivos por leer ({human_size(bytes_total)}); el resto ya estaba catalogado")
+            self.reading_started = now
+            print(f"  Listado en {_duration(now - self.started)}: {total} archivos por leer "
+                  f"({human_size(bytes_total)}); el resto ya estaba catalogado")
             return
-        elapsed = time.monotonic() - self.started
-        line = f"  {done}/{total} archivos · {human_size(bytes_done)} de {human_size(bytes_total)}"
+        if done < total and now - self.last_drawn < self.every:
+            return
+        self.last_drawn = now
+
+        elapsed = now - (self.reading_started or self.started)
+        parts = [f"{done}/{total} archivos", f"{human_size(bytes_done)} de {human_size(bytes_total)}",
+                 f"llevas {_duration(elapsed)}"]
         if elapsed > 2 and bytes_done:
             rate = bytes_done / elapsed
-            line += f" · {human_size(rate)}/s · quedan ~{_duration((bytes_total - bytes_done) / rate)}"
-        print(f"\r{line:<100}", end='' if done < total else '\n', flush=True)
+            parts.append(f"{human_size(rate)}/s")
+            if done < total:
+                parts.append(f"quedan ~{_duration((bytes_total - bytes_done) / rate)}")
+        problems = _problem_counts(result) if result else []
+        line = '  ' + ' · '.join(parts) + (f" · ¡{', '.join(problems)}!" if problems else '')
+
+        # A line longer than the console wraps, and \r would then only rewrite its last piece
+        line = line[:shutil.get_terminal_size((120, 20)).columns - 1]
+        self.width = max(self.width, len(line))
+        print(f"\r{line:<{self.width}}", end='' if done < total else '\n', flush=True)
+
+    @property
+    def total_time(self) -> str:
+        return _duration(time.monotonic() - self.started)
 
 
 def _safe_name(text: str) -> str:
     return re.sub(r'[^\w.-]+', '_', text).strip('_')
 
 
+DAMAGE_NAMES = {'a ceros': 'llenas de ceros', 'formato no reconocido': 'formato no reconocido',
+                'cortada': 'cortadas', 'otro fallo': 'otros fallos'}
+
+
+def _write_problems_csv(result, path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, 'w', newline='', encoding='utf-8-sig') as f:
+        writer = csv.writer(f, delimiter=';')
+        writer.writerow(['disco', 'ruta', 'tamaño (bytes)', 'problema'])
+        for rel_path, size, problem in sorted(result.problems, key=lambda row: row[0].lower()):
+            writer.writerow([result.volume, rel_path, size, problem])
+
+
 def cmd_scan(db, args) -> int:
     print(f"Catalogando {args.ruta} (solo lectura). Listando archivos…")
-    result = scan(db, args.ruta, args.nombre, args.rol, args.hilos, ProgressLine())
-    print(f"\nDisco «{result.volume}» — {result.root}")
+    progress = ProgressLine()
+    # Each damaged photo is counted and saved in the catalog: one log line per file only buries
+    # the progress line
+    logging.getLogger('utils.image_processing').setLevel(logging.CRITICAL)
+    result = scan(db, args.ruta, args.nombre, args.rol, args.hilos, progress)
+    print(f"\nDisco «{result.volume}» — {result.root} · tiempo total {progress.total_time}")
     print(f"  {result.files} archivos: {result.unchanged} ya catalogados sin cambios, {result.new} nuevos")
     if result.moved:
         print(f"  {result.moved} reconocidos en otra carpeta (movidos) sin volver a leerlos")
@@ -93,8 +145,17 @@ def cmd_scan(db, args) -> int:
         print(f"  ¡ATENCIÓN! {result.missing} archivos catalogados antes ya no están (marcados como «falta»)")
     if result.errors:
         print(f"  ¡ATENCIÓN! {result.errors} archivos no se han podido leer: el disco puede estar fallando")
+    if result.empty:
+        print(f"  ¡ATENCIÓN! {result.empty} archivos están vacíos (0 bytes): copias que no se completaron, "
+              "su contenido no está en este disco")
     if result.damaged_images:
-        print(f"  {result.damaged_images} fotos se leen pero no se abren como imagen (dañadas o formato raro)")
+        kinds = ', '.join(f"{n} {DAMAGE_NAMES.get(kind, kind)}" for kind, n in result.damage_kinds.most_common())
+        print(f"  ¡ATENCIÓN! {result.damaged_images} fotos no se abren como imagen ({kinds})")
+    if result.problems:
+        report = REPORTS_DIR / f"problemas_{_safe_name(result.volume)}_{datetime.now():%Y%m%d-%H%M}.csv"
+        _write_problems_csv(result, report)
+        print(f"  Lista de archivos con problemas: {report}")
+        print("  Para ver si otro disco tiene la copia buena: cataloga ese disco y usa «comparar».")
     for problem in result.unreadable_dirs[:20]:
         print(f"  No se puede leer: {problem}")
     if len(result.unreadable_dirs) > 20:
@@ -128,8 +189,12 @@ def cmd_compare(db, args) -> int:
         print(f"  Copias repetidas dentro del mismo disco: {result.duplicates_a} en A, {result.duplicates_b} en B")
     if result.unreadable:
         print(f"  ¡ATENCIÓN! Archivos que no se pudieron leer: {result.unreadable}")
+    if result.empty:
+        print(f"  Archivos vacíos (0 bytes): {result.empty}")
     if result.damaged_images:
         print(f"  Fotos que no se abren como imagen: {result.damaged_images}")
+    if result.empty or result.damaged_images:
+        print("  (en el CSV, cada uno dice si el otro disco tiene una copia buena para recuperarlo)")
     if result.missing:
         print(f"  Archivos que ya no estaban en el último escaneo: {result.missing} (vuelve a escanear si es antiguo)")
 
@@ -155,8 +220,9 @@ def cmd_status(db, args) -> int:
         scanned = v.last_scanned.strftime('%Y-%m-%d %H:%M') if v.last_scanned else 'nunca'
         print(f"  {v.name:<24} {v.role:<8} {v.files:>8} archivos {human_size(v.bytes):>10}   "
               f"escaneado: {scanned} (UTC)   serie {v.serial}{', etiqueta ' + v.label if v.label else ''}")
-        if v.errors or v.missing:
-            print(f"  {'':<24} ¡ATENCIÓN! {v.errors} ilegibles, {v.missing} desaparecidos")
+        if v.errors or v.missing or v.flagged:
+            print(f"  {'':<24} ¡ATENCIÓN! {v.errors} ilegibles, {v.flagged} vacíos o dañados, "
+                  f"{v.missing} desaparecidos")
 
     print("\nContenidos distintos en el catálogo:")
     for kind, count in sorted(report.assets_by_kind.items()):
