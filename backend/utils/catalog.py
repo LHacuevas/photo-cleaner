@@ -11,19 +11,23 @@ import logging
 import os
 import shutil
 import sys
+import threading
 import uuid as uuid_lib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Callable, Optional
 
+import imagehash
 import piexif
+from PIL import ImageOps
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from config import CATALOG_CACHE_DIR
 from database import Asset, Copy, Volume, utcnow
-from utils.image_processing import HEIF_EXTENSIONS, RAW_EXTENSIONS, ImageProcessor
+from utils.image_processing import HEIF_EXTENSIONS, RAW_EXTENSIONS, ImageProcessor, _to_8bit_rgb, open_image
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +44,11 @@ APP_DERIVED_DIRS = {'thumbs', 'web'}
 ROLES = ('trabajo', 'backup', 'archivo')
 HASH_CHUNK = 1024 * 1024
 COMMIT_EVERY = 100
+DEFAULT_WORKERS = min(8, os.cpu_count() or 4)
+
+THUMBS_DIR = CATALOG_CACHE_DIR / 'thumbs'
+THUMB_SIZE = 300
+THUMB_QUALITY = 80
 
 OK, MISSING, ERROR = 'ok', 'falta', 'error'
 UNREADABLE_IMAGE = 'No se puede abrir como imagen'
@@ -109,13 +118,44 @@ def _date_offset(path: Path) -> Optional[str]:
     return value or None
 
 
-def photo_metadata(path: Path) -> dict:
-    """Dimensions, EXIF, time zone offset and perceptual hashes; empty values if unreadable"""
+def thumb_path(sha256: str) -> Path:
+    """Thumbnail of a catalogued photo in the central cache (by content, so shared by all its copies)"""
+    return THUMBS_DIR / sha256[:2] / f"{sha256}.jpg"
+
+
+def _preview(path: Path, sha256: str) -> dict:
+    """
+    Decode the photo once, at reduced size (JPEG decodes at 1/2..1/8 scale), save its upright
+    thumbnail in the central cache and hash that thumbnail. Decoding the full 12+ MP picture
+    only to shrink it to 32x32 for the hashes was most of the scan time.
+    """
+    with open_image(path) as img:
+        img.draft('RGB', (THUMB_SIZE, THUMB_SIZE))
+        upright = ImageOps.exif_transpose(img)
+        upright.thumbnail((THUMB_SIZE, THUMB_SIZE))
+        small = _to_8bit_rgb(upright)
+
+    target = thumb_path(sha256)
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.with_name(f"{target.stem}.{os.getpid()}.{threading.get_ident()}.tmp")
+        small.save(temp, 'JPEG', quality=THUMB_QUALITY)
+        os.replace(temp, target)
+    return {'phash': str(imagehash.phash(small)), 'dhash': str(imagehash.dhash(small))}
+
+
+def photo_metadata(path: Path, sha256: str) -> dict:
+    """Dimensions, EXIF, time zone offset, perceptual hashes and thumbnail; empty values if unreadable"""
     info = ImageProcessor.get_image_info(path)
     exif = ImageProcessor.extract_exif(path)
-    hashes = ImageProcessor.compute_hashes(path) if info else {}
+    preview = {}
+    if info:
+        try:
+            preview = _preview(path, sha256)
+        except Exception as e:
+            logger.warning(f"No se puede hacer la miniatura de {path}: {e}")
     return {
-        'readable': info is not None,
+        'readable': bool(preview),
         'format': info and info['format'],
         'width': info and info['width'],
         'height': info and info['height'],
@@ -127,8 +167,8 @@ def photo_metadata(path: Path) -> dict:
         'gps_latitude': exif.get('gps_latitude'),
         'gps_longitude': exif.get('gps_longitude'),
         'gps_altitude': exif.get('gps_altitude'),
-        'phash': hashes.get('phash'),
-        'dhash': hashes.get('dhash'),
+        'phash': preview.get('phash'),
+        'dhash': preview.get('dhash'),
     }
 
 
@@ -176,7 +216,7 @@ def analyze_file(entry: FileEntry) -> dict:
         return {'error': f"{type(e).__name__}: {e.strerror or e}"}
     if data['kind'] == 'photo':
         try:
-            data['meta'] = photo_metadata(entry.path)
+            data['meta'] = photo_metadata(entry.path, data['sha256'])
         except Exception as e:  # metadata is a bonus: the hash already identifies the file
             logger.warning(f"Sin metadatos para {entry.path}: {e}")
             data['meta'] = {'readable': False}
@@ -239,6 +279,7 @@ class ScanResult:
     errors: int = 0           # files that could not be read
     damaged_images: int = 0   # readable files that do not open as images
     missing: int = 0          # catalogued under the scanned folder, no longer there
+    moved: int = 0            # recognised at a new path without reading them again
     new_assets: int = 0
     bytes_hashed: int = 0
     unreadable_dirs: list = field(default_factory=list)
@@ -253,11 +294,15 @@ def _is_under(rel_path: str, prefix: str) -> bool:
 
 def _get_or_create_asset(db: Session, cache: dict, data: dict, size: int, result: ScanResult) -> int:
     sha = data['sha256']
+    meta = data.get('meta') or {}
     asset_id = cache.get(sha)
     if asset_id is not None:
+        if meta.get('phash'):
+            # Re-read to make its thumbnail: keep the hashes consistent with that thumbnail
+            asset = db.get(Asset, asset_id)
+            asset.phash, asset.dhash = meta['phash'], meta['dhash']
         return asset_id
 
-    meta = data.get('meta') or {}
     asset = Asset(uuid=str(uuid_lib.uuid4()), sha256=sha, size=size, kind=data['kind'])
     for key in ('format', 'width', 'height', 'date_taken', 'date_offset', 'camera_make', 'camera_model',
                 'lens_model', 'gps_latitude', 'gps_longitude', 'gps_altitude', 'phash', 'dhash'):
@@ -300,8 +345,37 @@ def _record(db: Session, volume: Volume, copy: Optional[Copy], entry: FileEntry,
     return copy
 
 
+def _move_key(name: str, size: Optional[int], mtime_ns: Optional[int]) -> tuple:
+    return (name.lower(), size, mtime_ns)
+
+
+def _moved_candidates(copies: list, found: set) -> dict:
+    """Readable catalogued files not found at their path in this scan, by (name, size, mtime)"""
+    candidates = {}
+    for copy in copies:
+        if copy.status == OK and copy.sha256 and copy.rel_path not in found:
+            key = _move_key(PurePosixPath(copy.rel_path).name, copy.size, copy.mtime_ns)
+            candidates.setdefault(key, []).append(copy)
+    return candidates
+
+
+def _claim_moved(candidates: dict, entry: FileEntry, root: Path, prefix: str) -> Optional[Copy]:
+    """
+    The catalogued copy this new path was moved from: same name, size and modification time,
+    and nothing left at its old path. Moving a file within a disk keeps its bytes and its
+    modification time, so its known hash still holds and it does not have to be read again.
+    """
+    options = candidates.get(_move_key(entry.path.name, entry.size, entry.mtime_ns))
+    while options:
+        copy = options.pop()
+        # Inside the scanned folder, "not found" is already known; outside it, look at the disk
+        if _is_under(copy.rel_path, prefix) or not (root / copy.rel_path).exists():
+            return copy
+    return None
+
+
 def scan(db: Session, path: Path, name: Optional[str] = None, role: Optional[str] = None,
-         workers: int = 2, progress: Optional[Progress] = None) -> ScanResult:
+         workers: int = DEFAULT_WORKERS, progress: Optional[Progress] = None) -> ScanResult:
     """
     Catalogue every file under `path` (a whole disk or one of its folders). Files already
     catalogued with the same size and modification time are not read again, so an
@@ -323,15 +397,30 @@ def scan(db: Session, path: Path, name: Optional[str] = None, role: Optional[str
     entries = walk_files(start, info.root, result.unreadable_dirs)
     result.files = len(entries)
 
-    existing = {c.rel_path: c for c in db.query(Copy).filter(Copy.volume_id == volume.id)
-                if _is_under(c.rel_path, prefix)}
+    all_copies = db.query(Copy).filter(Copy.volume_id == volume.id).all()
+    existing = {c.rel_path: c for c in all_copies if _is_under(c.rel_path, prefix)}
     asset_cache = dict(db.query(Asset.sha256, Asset.id).all())
+    photo_shas = {sha for (sha,) in db.query(Asset.sha256).filter(Asset.kind == 'photo')}
+    found = {e.rel_path for e in entries}
+    moved_from = _moved_candidates(all_copies, found)
+
+    def needs_thumbnail(copy: Copy) -> bool:
+        return (copy.sha256 in photo_shas and copy.error != UNREADABLE_IMAGE
+                and not thumb_path(copy.sha256).exists())
 
     pending = []
     for entry in entries:
         copy = existing.get(entry.rel_path)
+        if copy is None:
+            copy = _claim_moved(moved_from, entry, info.root, prefix)
+            if copy is not None:
+                existing.pop(copy.rel_path, None)
+                copy.rel_path = entry.rel_path
+                existing[entry.rel_path] = copy
+                result.moved += 1
         if (copy is not None and copy.status == OK and copy.sha256
-                and copy.size == entry.size and copy.mtime_ns == entry.mtime_ns):
+                and copy.size == entry.size and copy.mtime_ns == entry.mtime_ns
+                and not needs_thumbnail(copy)):
             copy.last_seen = seen_at
             result.unchanged += 1
         else:
@@ -362,7 +451,6 @@ def scan(db: Session, path: Path, name: Optional[str] = None, role: Optional[str
         progress(len(pending), len(pending), result.bytes_hashed, total_bytes)
 
     # Only after a complete pass: whatever was not found under the scanned folder is gone
-    found = {e.rel_path for e in entries}
     for rel_path, copy in existing.items():
         if rel_path not in found and copy.status != MISSING:
             copy.status = MISSING

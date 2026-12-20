@@ -3,8 +3,10 @@
 Catálogo de archivo: qué fotos (y vídeos y demás archivos) hay en cada disco,
 identificadas por su contenido (sha256), no por el nombre ni la carpeta.
 
-Catalogar es SOLO LECTURA: no se escribe nada en el disco. Se puede interrumpir con
-Ctrl+C y relanzar: lo que ya está catalogado y no ha cambiado no se vuelve a leer.
+Catalogar es SOLO LECTURA: no se escribe nada en el disco. Las miniaturas de las
+fotos se guardan en la caché del PC (backend/catalog_cache, o PHOTO_CLEANER_CATALOG_CACHE).
+Se puede interrumpir con Ctrl+C y relanzar: lo que ya está catalogado y no ha cambiado
+no se vuelve a leer.
 
   escanear  cataloga un disco entero o una carpeta suya. La primera vez que se ve un
             disco hay que darle un nombre; después se reconoce por su número de serie
@@ -33,7 +35,7 @@ from pathlib import Path
 
 from config import BACKEND_DIR
 from database import SessionLocal, init_db
-from utils.catalog import ROLES, CatalogError, compare, scan, single_copy_files, status
+from utils.catalog import DEFAULT_WORKERS, ROLES, CatalogError, compare, scan, single_copy_files, status
 
 REPORTS_DIR = BACKEND_DIR / 'informes'
 KIND_NAMES = {'photo': 'fotos', 'video': 'vídeos', 'other': 'otros'}
@@ -60,6 +62,11 @@ class ProgressLine:
         self.started = time.monotonic()
 
     def __call__(self, done: int, total: int, bytes_done: int, bytes_total: int):
+        if done == 0:
+            # Listing the disk comes first and can take minutes: it must not count in the speed
+            self.started = time.monotonic()
+            print(f"  {total} archivos por leer ({human_size(bytes_total)}); el resto ya estaba catalogado")
+            return
         elapsed = time.monotonic() - self.started
         line = f"  {done}/{total} archivos · {human_size(bytes_done)} de {human_size(bytes_total)}"
         if elapsed > 2 and bytes_done:
@@ -73,10 +80,12 @@ def _safe_name(text: str) -> str:
 
 
 def cmd_scan(db, args) -> int:
-    print(f"Catalogando {args.ruta} (solo lectura)…")
+    print(f"Catalogando {args.ruta} (solo lectura). Listando archivos…")
     result = scan(db, args.ruta, args.nombre, args.rol, args.hilos, ProgressLine())
     print(f"\nDisco «{result.volume}» — {result.root}")
     print(f"  {result.files} archivos: {result.unchanged} ya catalogados sin cambios, {result.new} nuevos")
+    if result.moved:
+        print(f"  {result.moved} reconocidos en otra carpeta (movidos) sin volver a leerlos")
     print(f"  {result.new_assets} contenidos distintos añadidos al catálogo; {human_size(result.bytes_hashed)} leídos")
     if result.changed:
         print(f"  ¡ATENCIÓN! {result.changed} archivos tienen un contenido distinto del de la última vez")
@@ -178,7 +187,8 @@ def main(argv=None) -> int:
     p.add_argument('ruta', type=Path)
     p.add_argument('--nombre', help='nombre del disco (obligatorio la primera vez)')
     p.add_argument('--rol', choices=ROLES, help='archivo (por defecto), backup o trabajo')
-    p.add_argument('--hilos', type=int, default=2, help='archivos a la vez (por defecto 2; en SSD, más)')
+    p.add_argument('--hilos', type=int, default=DEFAULT_WORKERS,
+                   help=f'archivos a la vez (por defecto {DEFAULT_WORKERS}; en un disco duro lento, prueba con 2-4)')
 
     p = commands.add_parser('comparar', help='comparar el contenido de dos discos')
     p.add_argument('disco_a')

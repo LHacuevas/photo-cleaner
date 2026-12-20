@@ -123,6 +123,14 @@ Principios de seguridad:
 - Las rutas desaparecidas se marcan como `falta`; el catálogo nunca olvida una foto.
 - Los archivos que no se pueden leer se registran como `error` (señal de disco que empieza a fallar).
 - La comparación entre discos es por contenido, no por nombre ni estructura de carpetas.
+- **No usar el botón «Scan» de la app sobre los discos de archivo**: crea `thumbs/`, `web/` y `preferite/` y mueve
+  los descartes a `cancellate/`, con lo que el disco deja de ser igual a su pareja.
+- Las fotos antiguas **no se modifican** (ni favoritas en el EXIF ni reducción): un byte distinto cambia el hash y
+  la copia deja de coincidir con la del otro disco. Las marcas viven en el catálogo (y como mucho en un `.xmp` al lado).
+
+Orden acordado (2026-12-20): primero catalogar y comparar los dos discos antiguos y dejarlos iguales; después
+limpiar desde el catálogo, sin tocar archivos, y aplicar los descartes a los dos discos a la vez en un paso
+explícito. Mientras tanto, las fotos nuevas del móvil siguen el flujo normal (no esperan a lo antiguo).
 
 Pasos:
 
@@ -136,10 +144,30 @@ Pasos:
 - [ ] 4. `backup.py` registra cada copia en `copies`, escribe el uuid del asset en el EXIF (`ImageUniqueID`) de las
       copias reducidas, escribe `Rating=5` en las favoritas y verifica por hash. Copia del catálogo a los dos discos.
 - [ ] 5. Vista «se puede borrar»: fotos con al menos 2 copias verificadas en volúmenes de backup distintos.
-- [ ] 6. Miniaturas en una caché central (por uuid del asset), y mapa y línea temporal sobre `assets` con los
-      filtros «en qué disco está» y «menos de 2 copias».
+- [x] 6a. Miniaturas en una caché central (`backend/catalog_cache/thumbs`, por sha256 del contenido), generadas en el
+      mismo escaneo: la foto se descomprime una sola vez a escala reducida y de ahí salen la miniatura y el phash
+      (unas 4 veces más rápido que antes: 65 fotos/s con 8 hilos).
+- [x] 6c. El escaneo reconoce archivos movidos de carpeta dentro del mismo disco (nombre + tamaño + fecha de
+      modificación, y nada en la ruta antigua) y no los vuelve a leer.
+- [ ] 6b. Mapa y línea temporal sobre `assets`, con los filtros «en qué disco está» y «menos de 2 copias».
 - [ ] 7. `catalog.py verificar`: volver a leer un disco y comparar hashes (deterioro silencioso).
 - [ ] 8. Vídeos: fecha y GPS con ffprobe.
+
+Limpieza del archivo antiguo (después del paso 2, con los dos discos iguales):
+
+- [ ] 9. Marcas en `assets`: favorita y descartada (y motivo: duplicado, WhatsApp, ráfaga, manual). Como la foto
+      se identifica por su contenido, una marca vale para todas sus copias en todos los discos.
+- [ ] 10. Vista «Archivo» en la galería sobre el catálogo en lugar de una carpeta: tira, línea temporal, mapa y
+      favoritas con las miniaturas centrales; la foto completa se abre del disco que esté conectado.
+- [ ] 11. Limpieza por rendimiento, de más a menos:
+      1. duplicados exactos (mismo sha256 en el mismo disco): quedarse con una copia, sin revisar;
+      2. copias de WhatsApp o en baja resolución cuando existe el original (phash + fecha);
+      3. ráfagas y fotos casi iguales, con la vista de duplicados sobre `assets`;
+      4. favoritas por viajes o años, sin prisa (no bloquea nada).
+- [ ] 12. `catalog.py aplicar-descartes`: solo con los dos discos verificados como iguales; mueve las descartadas a
+      una papelera en cada disco (nunca borra), vuelve a comparar para confirmar que siguen idénticos y deja vaciar
+      la papelera para otro paso posterior.
+- [ ] 13. Catálogo (`photo_cleaner.db` + caché) copiado a los dos discos al final de cada sesión.
 
 ## Ideas a más largo plazo (backlog del antiguo TODO.md)
 

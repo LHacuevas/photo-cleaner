@@ -9,6 +9,7 @@ from pathlib import Path
 
 import piexif
 import pytest
+from PIL import Image
 
 import catalog as catalog_cli
 from conftest import full_exif, make_checkerboard, make_scene
@@ -106,6 +107,40 @@ def test_scan_catalogs_files_with_metadata_and_writes_nothing(db, disks):
     assert copies["2024/2024-05/notas.txt"].asset.kind == "other"
 
 
+def test_scan_saves_an_upright_thumbnail_in_the_central_cache(db, disks):
+    disk_a, _ = disks
+    exif = piexif.load(full_exif())
+    exif["0th"][piexif.ImageIFD.Orientation] = 6  # stored landscape, shown portrait
+    make_scene(0).save(disk_a / "rotada.jpg", exif=piexif.dump(exif), quality=92)
+    before = snapshot(disk_a)
+
+    catalog.scan(db, disk_a, name="Disco A")
+
+    assert snapshot(disk_a) == before  # the thumbnail goes to the PC cache, not to the disk
+    asset = copies_of(db, "Disco A")["rotada.jpg"].asset
+    thumb = catalog.thumb_path(asset.sha256)
+    with Image.open(thumb) as img:
+        assert img.size == (200, 300)  # upright, long side 300
+    assert asset.phash and (asset.width, asset.height) == (400, 600)
+
+
+def test_rescan_rebuilds_missing_thumbnails(db, disks, monkeypatch):
+    disk_a, _ = disks
+    fill_disk(disk_a)
+    catalog.scan(db, disk_a, name="Disco A")
+    photo = copies_of(db, "Disco A")["2024/2024-05/IMG_1.jpg"]
+    thumb = catalog.thumb_path(photo.sha256)
+    thumb.unlink()
+
+    hashed = []
+    real_sha = catalog.sha256_file
+    monkeypatch.setattr(catalog, 'sha256_file', lambda p: hashed.append(p.name) or real_sha(p))
+    result = catalog.scan(db, disk_a)
+
+    assert hashed == ["IMG_1.jpg"] and thumb.exists()
+    assert (result.unchanged, result.new, result.changed) == (3, 0, 0)
+
+
 def test_app_derived_folders_are_skipped_only_beside_working_folders(db, disks):
     disk_a, _ = disks
     worked = disk_a / "Movil"
@@ -159,6 +194,51 @@ def test_rescan_reads_only_new_or_changed_files_and_marks_missing(db, disks, mon
     assert copies["2024/2024-05/notas.txt"].status == "falta"  # never forgotten
     assert copies["2024/2024-05/IMG_2.jpg"].sha256 != old_sha
     assert db.query(Asset).filter_by(sha256=old_sha).count() == 1  # the old content stays catalogued
+
+
+def test_folders_moved_into_another_folder_are_recognised_without_reading_them(db, disks, monkeypatch):
+    disk_a, _ = disks
+    fill_disk(disk_a)  # 2024/2024-05/...
+    catalog.scan(db, disk_a, name="Disco A")
+    before = copies_of(db, "Disco A")
+    ids = {rel: c.id for rel, c in before.items()}
+
+    (disk_a / "Fotos").mkdir()
+    os.replace(disk_a / "2024", disk_a / "Fotos" / "2024")  # a move keeps the modification times
+    make_scene(7).save(disk_a / "Fotos" / "nueva.jpg", quality=90)
+
+    hashed = []
+    real_sha = catalog.sha256_file
+    monkeypatch.setattr(catalog, 'sha256_file', lambda p: hashed.append(p.name) or real_sha(p))
+    result = catalog.scan(db, disk_a / "Fotos")
+
+    assert hashed == ["nueva.jpg"]
+    assert (result.moved, result.unchanged, result.new, result.missing) == (4, 4, 1, 0)
+    after = copies_of(db, "Disco A")
+    assert set(after) == {f"Fotos/{rel}" for rel in before} | {"Fotos/nueva.jpg"}  # no stale rows left behind
+    assert all(after[f"Fotos/{rel}"].id == copy_id for rel, copy_id in ids.items())  # same rows, same hashes
+    assert all(c.status == "ok" for c in after.values())
+
+
+def test_a_copy_is_not_mistaken_for_a_move(db, disks, monkeypatch):
+    disk_a, _ = disks
+    photos = fill_disk(disk_a)
+    catalog.scan(db, disk_a, name="Disco A")
+    copy_dir = disk_a / "Copia"
+    copy_dir.mkdir()
+    (copy_dir / "IMG_1.jpg").write_bytes((photos / "IMG_1.jpg").read_bytes())
+    stat = (photos / "IMG_1.jpg").stat()
+    os.utime(copy_dir / "IMG_1.jpg", ns=(stat.st_atime_ns, stat.st_mtime_ns))  # same name, size and date
+
+    hashed = []
+    real_sha = catalog.sha256_file
+    monkeypatch.setattr(catalog, 'sha256_file', lambda p: hashed.append(p.name) or real_sha(p))
+    result = catalog.scan(db, copy_dir)
+
+    assert hashed == ["IMG_1.jpg"] and result.moved == 0  # the original is still there: it is read
+    copies = copies_of(db, "Disco A")
+    assert copies["Copia/IMG_1.jpg"].asset_id == copies["2024/2024-05/IMG_1.jpg"].asset_id
+    assert copies["2024/2024-05/IMG_1.jpg"].status == "ok"
 
 
 def test_scanning_a_subfolder_only_marks_missing_inside_it(db, disks):

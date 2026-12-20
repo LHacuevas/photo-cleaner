@@ -154,3 +154,6 @@ backend/informes/
 
 # Copias manuales de la base de datos (contienen rutas de fotos)
 *.db.bak*
+
+# Caché de miniaturas del catálogo
+backend/catalog_cache/

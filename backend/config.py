@@ -41,3 +41,7 @@ ALLOWED_HOSTS = {
 
 # Explicit FFmpeg executable; otherwise it is looked up on PATH and in common install folders
 FFMPEG_PATH = os.getenv("PHOTO_CLEANER_FFMPEG") or None
+
+# Archive catalog cache (thumbnails of every catalogued photo, by content hash). It is what lets
+# the archive be browsed with the disks disconnected: a few GB per 100,000 photos.
+CATALOG_CACHE_DIR = Path(os.getenv("PHOTO_CLEANER_CATALOG_CACHE") or BACKEND_DIR / "catalog_cache")
