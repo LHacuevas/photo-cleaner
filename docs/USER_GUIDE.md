@@ -343,6 +343,33 @@ Notas:
 
   El número de proyecto aparece en la dirección de la galería (`/gallery/3`). Es mejor hacerlo con la aplicación cerrada. El script descarta los grupos de duplicados pendientes (no revisados), así que el siguiente **Find Duplicates** reagrupa con los datos nuevos. Los grupos ya revisados no se vuelven a proponer.
 
+### Catalogar y comparar discos
+
+`catalog.py` registra qué hay en cada disco (fotos, vídeos y cualquier otro archivo), identificando cada archivo por su contenido y no por su nombre ni su carpeta. Sirve para comprobar si dos discos de copia de seguridad tienen lo mismo aunque estén organizados de forma distinta.
+
+- **Solo lectura.** No escribe nada en el disco. Lo único que crea son los informes, en `backend\informes\`.
+- **Cada disco se reconoce por su número de serie**, aunque cambie de letra. La primera vez hay que darle un nombre.
+- **Se puede interrumpir** con Ctrl+C. Al relanzarlo, lo que ya está catalogado y no ha cambiado no se vuelve a leer. Un disco duro USB lee unos 100 MB/s, así que 300 GB tardan aproximadamente una hora.
+
+```bat
+cd backend
+..\.venv\Scripts\python.exe catalog.py escanear E:\ --nombre "WD 4TB azul"
+..\.venv\Scripts\python.exe catalog.py escanear F:\ --nombre "Seagate 2TB"
+..\.venv\Scripts\python.exe catalog.py comparar "WD 4TB azul" "Seagate 2TB"
+REM si las fotos están en carpetas distintas de cada disco:
+..\.venv\Scripts\python.exe catalog.py comparar "WD 4TB azul" "Seagate 2TB" --en-a Fotos --en-b "Backup\Fotos"
+..\.venv\Scripts\python.exe catalog.py estado --una-copia
+```
+
+`comparar` indica cuántos archivos hay en los dos discos y cuántos solo en uno, y deja un CSV para Excel con cada diferencia. Cuando puede, el CSV lo explica: «misma ruta pero contenido distinto», o «hay una versión de la misma foto» si se trata de la misma foto recomprimida.
+
+Presta especial atención a:
+
+- **Archivos que no se pueden leer.** Suelen ser el primer aviso de que un disco empieza a fallar.
+- **Archivos que han desaparecido** desde el escaneo anterior. El catálogo nunca los olvida: quedan marcados como «falta».
+
+`estado --una-copia` guarda en un CSV las fotos que solo están en un disco.
+
 ---
 
 ## 9. Privacidad

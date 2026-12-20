@@ -148,3 +148,9 @@ Thumbs.db
 # FFmpeg temp files
 ffmpeg*.log
 backend/api/__pycache__/__init__.cpython-312.pyc
+
+# Informes del catálogo (contienen rutas de fotos)
+backend/informes/
+
+# Copias manuales de la base de datos (contienen rutas de fotos)
+*.db.bak*

@@ -1,0 +1,573 @@
+"""
+Archive catalog: which files live on which disk, identified by content (sha256).
+
+Cataloguing is read-only: nothing is ever written to the catalogued disk. A path that is
+no longer found is marked 'falta' (never forgotten), and a file that cannot be read is
+marked 'error' with the message, keeping what was known about it before.
+"""
+
+import hashlib
+import logging
+import os
+import shutil
+import sys
+import uuid as uuid_lib
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Callable, Optional
+
+import piexif
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from database import Asset, Copy, Volume, utcnow
+from utils.image_processing import HEIF_EXTENSIONS, RAW_EXTENSIONS, ImageProcessor
+
+logger = logging.getLogger(__name__)
+
+PHOTO_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tif', '.tiff', '.webp'} | HEIF_EXTENSIONS | RAW_EXTENSIONS
+VIDEO_EXTENSIONS = {
+    '.mp4', '.mov', '.m4v', '.avi', '.mkv', '.3gp', '.mts', '.m2ts', '.wmv', '.mpg', '.mpeg', '.webm',
+}
+# System folders and files that say nothing about the photos (compared in lower case)
+SKIP_DIRS = {'$recycle.bin', 'system volume information', '.trashes', '.spotlight-v100', '.fseventsd',
+             '.temporaryitems'}
+SKIP_FILES = {'thumbs.db', 'desktop.ini', '.ds_store'}
+APP_DERIVED_DIRS = {'thumbs', 'web'}
+
+ROLES = ('trabajo', 'backup', 'archivo')
+HASH_CHUNK = 1024 * 1024
+COMMIT_EVERY = 100
+
+OK, MISSING, ERROR = 'ok', 'falta', 'error'
+UNREADABLE_IMAGE = 'No se puede abrir como imagen'
+
+
+class CatalogError(Exception):
+    """A problem to report to the user as is"""
+
+
+@dataclass
+class VolumeInfo:
+    root: Path
+    serial: str
+    label: Optional[str]
+    total_bytes: Optional[int]
+
+
+def volume_info(path: Path) -> VolumeInfo:
+    """Root, serial number and label of the volume holding `path`"""
+    root = Path(Path(path).resolve().anchor)
+    try:
+        total = shutil.disk_usage(root).total
+    except OSError:
+        total = None
+
+    if sys.platform == 'win32':
+        import ctypes
+        from ctypes import wintypes
+
+        serial = wintypes.DWORD()
+        label = ctypes.create_unicode_buffer(261)
+        ok = ctypes.windll.kernel32.GetVolumeInformationW(
+            ctypes.c_wchar_p(str(root)), label, 261, ctypes.byref(serial), None, None, None, 0
+        )
+        if not ok:
+            raise CatalogError(f"No se puede identificar el volumen de {root} ({ctypes.WinError()})")
+        return VolumeInfo(root, f"{serial.value:08X}", label.value or None, total)
+
+    return VolumeInfo(root, f"dev-{os.stat(root).st_dev}", None, total)
+
+
+def file_kind(path: Path) -> str:
+    ext = path.suffix.lower()
+    if ext in PHOTO_EXTENSIONS:
+        return 'photo'
+    if ext in VIDEO_EXTENSIONS:
+        return 'video'
+    return 'other'
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, 'rb') as f:
+        while chunk := f.read(HASH_CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _date_offset(path: Path) -> Optional[str]:
+    try:
+        exif = ImageProcessor._load_exif_dict(path)
+    except Exception:
+        return None
+    value = (exif or {}).get('Exif', {}).get(piexif.ExifIFD.OffsetTimeOriginal)
+    if isinstance(value, bytes):
+        value = value.decode('ascii', errors='ignore').strip('\x00 ')
+    return value or None
+
+
+def photo_metadata(path: Path) -> dict:
+    """Dimensions, EXIF, time zone offset and perceptual hashes; empty values if unreadable"""
+    info = ImageProcessor.get_image_info(path)
+    exif = ImageProcessor.extract_exif(path)
+    hashes = ImageProcessor.compute_hashes(path) if info else {}
+    return {
+        'readable': info is not None,
+        'format': info and info['format'],
+        'width': info and info['width'],
+        'height': info and info['height'],
+        'date_taken': exif.get('date_taken'),
+        'date_offset': _date_offset(path) if exif else None,
+        'camera_make': exif.get('camera_make'),
+        'camera_model': exif.get('camera_model'),
+        'lens_model': exif.get('lens_model'),
+        'gps_latitude': exif.get('gps_latitude'),
+        'gps_longitude': exif.get('gps_longitude'),
+        'gps_altitude': exif.get('gps_altitude'),
+        'phash': hashes.get('phash'),
+        'dhash': hashes.get('dhash'),
+    }
+
+
+@dataclass
+class FileEntry:
+    path: Path
+    rel_path: str
+    size: int
+    mtime_ns: int
+
+
+def walk_files(start: Path, root: Path, unreadable_dirs: list) -> list[FileEntry]:
+    """Every file under `start` (rel_path relative to the volume `root`), skipping system folders"""
+    entries = []
+
+    def onerror(error: OSError):
+        unreadable_dirs.append(f"{error.filename}: {error.strerror}")
+
+    for dirpath, dirnames, filenames in os.walk(start, onerror=onerror):
+        skip = set(SKIP_DIRS)
+        lower_names = {d.lower() for d in dirnames}
+        if 'preferite' in lower_names or Path(dirpath).name.lower() == 'cancellate':
+            # Photo Cleaner working folders: thumbs/ and web/ are derived from the photos beside them.
+            # (cancellate/ holds originals and preferite/ exact copies: both are catalogued.)
+            skip |= APP_DERIVED_DIRS
+        dirnames[:] = sorted(d for d in dirnames if d.lower() not in skip)
+        for name in sorted(filenames):
+            if name.lower() in SKIP_FILES or name.startswith('._'):
+                continue
+            path = Path(dirpath) / name
+            try:
+                stat = path.stat()
+            except OSError as e:
+                unreadable_dirs.append(f"{path}: {e.strerror}")
+                continue
+            entries.append(FileEntry(path, path.relative_to(root).as_posix(), stat.st_size, stat.st_mtime_ns))
+    return entries
+
+
+def analyze_file(entry: FileEntry) -> dict:
+    """Hash (and for photos, metadata) of one file; runs in worker threads"""
+    try:
+        data = {'sha256': sha256_file(entry.path), 'kind': file_kind(entry.path)}
+    except OSError as e:
+        return {'error': f"{type(e).__name__}: {e.strerror or e}"}
+    if data['kind'] == 'photo':
+        try:
+            data['meta'] = photo_metadata(entry.path)
+        except Exception as e:  # metadata is a bonus: the hash already identifies the file
+            logger.warning(f"Sin metadatos para {entry.path}: {e}")
+            data['meta'] = {'readable': False}
+    return data
+
+
+# --- Volumes ---
+
+def find_volume(db: Session, name: str) -> Volume:
+    volume = db.query(Volume).filter(Volume.name == name).first()
+    if not volume:
+        known = ', '.join(v.name for v in db.query(Volume).order_by(Volume.name)) or 'ninguno'
+        raise CatalogError(f"No hay ningún disco llamado «{name}». Discos registrados: {known}")
+    return volume
+
+
+def register_volume(db: Session, info: VolumeInfo, name: Optional[str] = None,
+                    role: Optional[str] = None) -> Volume:
+    """The catalogued volume with this serial, registering it (a name is then required)"""
+    if role is not None and role not in ROLES:
+        raise CatalogError(f"Rol desconocido: {role} (puede ser {', '.join(ROLES)})")
+
+    volume = db.query(Volume).filter(Volume.serial == info.serial).first()
+    if name:
+        other = db.query(Volume).filter(Volume.name == name, Volume.serial != info.serial).first()
+        if other:
+            raise CatalogError(f"Ya hay otro disco llamado «{name}» (serie {other.serial})")
+
+    if volume is None:
+        if not name:
+            raise CatalogError(
+                f"El disco {info.root} (serie {info.serial}, etiqueta «{info.label or ''}») no está "
+                "registrado: dale un nombre con --nombre, por ejemplo --nombre \"WD 4TB azul\""
+            )
+        volume = Volume(serial=info.serial, name=name, role=role or 'archivo')
+        db.add(volume)
+    else:
+        if name:
+            volume.name = name
+        if role:
+            volume.role = role
+
+    volume.label = info.label
+    volume.total_bytes = info.total_bytes
+    volume.last_seen = utcnow()
+    db.flush()
+    return volume
+
+
+# --- Scan ---
+
+@dataclass
+class ScanResult:
+    volume: str
+    root: str
+    files: int = 0
+    unchanged: int = 0
+    new: int = 0
+    changed: int = 0          # same path, different content than last time
+    errors: int = 0           # files that could not be read
+    damaged_images: int = 0   # readable files that do not open as images
+    missing: int = 0          # catalogued under the scanned folder, no longer there
+    new_assets: int = 0
+    bytes_hashed: int = 0
+    unreadable_dirs: list = field(default_factory=list)
+
+
+Progress = Callable[[int, int, int, int], None]  # done, total, bytes done, bytes total
+
+
+def _is_under(rel_path: str, prefix: str) -> bool:
+    return not prefix or rel_path == prefix or rel_path.startswith(prefix + '/')
+
+
+def _get_or_create_asset(db: Session, cache: dict, data: dict, size: int, result: ScanResult) -> int:
+    sha = data['sha256']
+    asset_id = cache.get(sha)
+    if asset_id is not None:
+        return asset_id
+
+    meta = data.get('meta') or {}
+    asset = Asset(uuid=str(uuid_lib.uuid4()), sha256=sha, size=size, kind=data['kind'])
+    for key in ('format', 'width', 'height', 'date_taken', 'date_offset', 'camera_make', 'camera_model',
+                'lens_model', 'gps_latitude', 'gps_longitude', 'gps_altitude', 'phash', 'dhash'):
+        setattr(asset, key, meta.get(key))
+    db.add(asset)
+    db.flush()
+    cache[sha] = asset.id
+    result.new_assets += 1
+    return asset.id
+
+
+def _record(db: Session, volume: Volume, copy: Optional[Copy], entry: FileEntry, data: dict,
+            seen_at: datetime, asset_cache: dict, result: ScanResult) -> Copy:
+    if copy is None:
+        copy = Copy(volume_id=volume.id, rel_path=entry.rel_path, variant='original', first_seen=seen_at)
+        db.add(copy)
+        result.new += 1
+
+    copy.size = entry.size
+    copy.mtime_ns = entry.mtime_ns
+    copy.last_seen = seen_at
+
+    if 'error' in data:
+        # Keep the previous hash and asset: they say what this file was while it could be read
+        copy.status = ERROR
+        copy.error = data['error']
+        result.errors += 1
+        return copy
+
+    if copy.sha256 and copy.sha256 != data['sha256']:
+        result.changed += 1
+    copy.asset_id = _get_or_create_asset(db, asset_cache, data, entry.size, result)
+    copy.sha256 = data['sha256']
+    copy.status = OK
+    copy.verified_at = utcnow()
+    copy.error = None
+    if data['kind'] == 'photo' and not data['meta'].get('readable'):
+        copy.error = UNREADABLE_IMAGE
+        result.damaged_images += 1
+    return copy
+
+
+def scan(db: Session, path: Path, name: Optional[str] = None, role: Optional[str] = None,
+         workers: int = 2, progress: Optional[Progress] = None) -> ScanResult:
+    """
+    Catalogue every file under `path` (a whole disk or one of its folders). Files already
+    catalogued with the same size and modification time are not read again, so an
+    interrupted scan resumes where it stopped.
+    """
+    start = Path(path).resolve()
+    if not start.is_dir():
+        raise CatalogError(f"No existe la carpeta {start}")
+
+    info = volume_info(start)
+    volume = register_volume(db, info, name, role)
+    db.commit()
+
+    prefix = start.relative_to(info.root).as_posix()
+    prefix = '' if prefix == '.' else prefix
+    result = ScanResult(volume=volume.name, root=str(start))
+    seen_at = utcnow()
+
+    entries = walk_files(start, info.root, result.unreadable_dirs)
+    result.files = len(entries)
+
+    existing = {c.rel_path: c for c in db.query(Copy).filter(Copy.volume_id == volume.id)
+                if _is_under(c.rel_path, prefix)}
+    asset_cache = dict(db.query(Asset.sha256, Asset.id).all())
+
+    pending = []
+    for entry in entries:
+        copy = existing.get(entry.rel_path)
+        if (copy is not None and copy.status == OK and copy.sha256
+                and copy.size == entry.size and copy.mtime_ns == entry.mtime_ns):
+            copy.last_seen = seen_at
+            result.unchanged += 1
+        else:
+            pending.append(entry)
+    db.commit()
+
+    total_bytes = sum(e.size for e in pending)
+    if progress:
+        progress(0, len(pending), 0, total_bytes)
+
+    # Not a `with` block: on Ctrl+C the queued files must be dropped, not read to the end
+    pool = ThreadPoolExecutor(max_workers=max(1, workers))
+    try:
+        futures = {pool.submit(analyze_file, entry): entry for entry in pending}
+        for done, future in enumerate(as_completed(futures), start=1):
+            entry = futures[future]
+            _record(db, volume, existing.get(entry.rel_path), entry, future.result(), seen_at, asset_cache, result)
+            result.bytes_hashed += entry.size
+            if done % COMMIT_EVERY == 0:
+                db.commit()
+                if progress:
+                    progress(done, len(pending), result.bytes_hashed, total_bytes)
+        db.commit()
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    if progress and pending:
+        progress(len(pending), len(pending), result.bytes_hashed, total_bytes)
+
+    # Only after a complete pass: whatever was not found under the scanned folder is gone
+    found = {e.rel_path for e in entries}
+    for rel_path, copy in existing.items():
+        if rel_path not in found and copy.status != MISSING:
+            copy.status = MISSING
+            result.missing += 1
+
+    volume.last_scanned = utcnow()
+    db.commit()
+    return result
+
+
+# --- Compare ---
+
+@dataclass
+class CompareRow:
+    situation: str      # solo_en_A | solo_en_B | ilegible | imagen_dañada
+    volume: str
+    rel_path: str
+    kind: Optional[str]
+    size: Optional[int]
+    date_taken: Optional[datetime]
+    note: str = ''
+
+
+@dataclass
+class Comparison:
+    name_a: str
+    name_b: str
+    files_a: int = 0
+    files_b: int = 0
+    bytes_a: int = 0
+    bytes_b: int = 0
+    common: int = 0               # distinct contents present on both
+    only_a: int = 0
+    only_b: int = 0
+    unreadable: int = 0
+    damaged_images: int = 0
+    missing: int = 0              # catalogued but no longer found at the last scan
+    duplicates_a: int = 0         # extra copies of the same content inside A
+    duplicates_b: int = 0
+    rows: list = field(default_factory=list)
+
+    @property
+    def identical(self) -> bool:
+        return not (self.only_a or self.only_b or self.unreadable or self.damaged_images or self.missing)
+
+
+def _strip_prefix(rel_path: str, prefix: str) -> str:
+    return rel_path[len(prefix) + 1:] if prefix else rel_path
+
+
+def _load_side(db: Session, volume: Volume, prefix: str):
+    rows = (
+        db.query(Copy, Asset)
+        .outerjoin(Asset, Copy.asset_id == Asset.id)
+        .filter(Copy.volume_id == volume.id)
+        .all()
+    )
+    return [(c, a) for c, a in rows if _is_under(c.rel_path, prefix)]
+
+
+def compare(db: Session, name_a: str, name_b: str, prefix_a: str = '', prefix_b: str = '') -> Comparison:
+    """
+    Compare the contents of two catalogued disks (or a folder of each) by sha256: what is
+    only on one of them, and what could not be read. Paths are only used as hints.
+    """
+    volume_a, volume_b = find_volume(db, name_a), find_volume(db, name_b)
+    if volume_a.id == volume_b.id and prefix_a == prefix_b:
+        raise CatalogError("Estás comparando un disco consigo mismo")
+    prefix_a, prefix_b = prefix_a.strip('/'), prefix_b.strip('/')
+    result = Comparison(volume_a.name, volume_b.name)
+
+    sides = {}
+    for label, volume, prefix in (('A', volume_a, prefix_a), ('B', volume_b, prefix_b)):
+        by_sha, by_path, by_photo, present = {}, {}, {}, []
+        for copy, asset in _load_side(db, volume, prefix):
+            relative = _strip_prefix(copy.rel_path, prefix)
+            if copy.status == MISSING:
+                result.missing += 1
+                continue
+            if copy.status == ERROR:
+                result.unreadable += 1
+                result.rows.append(CompareRow('ilegible', volume.name, copy.rel_path, asset and asset.kind,
+                                              copy.size, asset and asset.date_taken, copy.error or ''))
+                continue
+            present.append((copy, asset, relative))
+            by_sha.setdefault(copy.sha256, []).append(copy)
+            by_path[relative.lower()] = copy
+            if asset.phash and asset.date_taken:
+                by_photo.setdefault((asset.phash, asset.date_taken), copy)
+            if copy.error == UNREADABLE_IMAGE:
+                result.damaged_images += 1
+                result.rows.append(CompareRow('imagen_dañada', volume.name, copy.rel_path, asset.kind,
+                                              copy.size, asset.date_taken, copy.error))
+        sides[label] = (volume, present, by_sha, by_path, by_photo)
+
+        files = len(present)
+        size = sum(c.size or 0 for c, _, _ in present)
+        duplicates = sum(len(copies) - 1 for copies in by_sha.values())
+        if label == 'A':
+            result.files_a, result.bytes_a, result.duplicates_a = files, size, duplicates
+        else:
+            result.files_b, result.bytes_b, result.duplicates_b = files, size, duplicates
+
+    result.common = len(sides['A'][2].keys() & sides['B'][2].keys())
+
+    for label, other_label in (('A', 'B'), ('B', 'A')):
+        volume, present, by_sha, _, _ = sides[label]
+        other_volume, _, other_sha, other_path, other_photo = sides[other_label]
+        for copy, asset, relative in present:
+            if copy.sha256 in other_sha:
+                continue
+            notes = []
+            same_path = other_path.get(relative.lower())
+            if same_path is not None:
+                notes.append(f"en {other_volume.name} hay un archivo con la misma ruta pero contenido distinto")
+            similar = asset.phash and asset.date_taken and other_photo.get((asset.phash, asset.date_taken))
+            if similar is not None and similar is not same_path:
+                notes.append(f"en {other_volume.name} hay una versión de la misma foto: {similar.rel_path}")
+            elif similar is not None:
+                notes.append("parece la misma foto con otra calidad o metadatos")
+            result.rows.append(CompareRow(f'solo_en_{label}', volume.name, copy.rel_path, asset.kind,
+                                          copy.size, asset.date_taken, '; '.join(notes)))
+            if label == 'A':
+                result.only_a += 1
+            else:
+                result.only_b += 1
+
+    order = {'ilegible': 0, 'imagen_dañada': 1, 'solo_en_A': 2, 'solo_en_B': 3}
+    result.rows.sort(key=lambda r: (order.get(r.situation, 9), r.rel_path.lower()))
+    return result
+
+
+# --- Status ---
+
+@dataclass
+class VolumeStatus:
+    name: str
+    role: str
+    serial: str
+    label: Optional[str]
+    last_scanned: Optional[datetime]
+    files: int
+    bytes: int
+    errors: int
+    missing: int
+
+
+@dataclass
+class CatalogStatus:
+    volumes: list
+    assets_by_kind: dict
+    single_volume: dict      # kind -> assets whose readable copies are all on one disk
+    no_copy: dict            # kind -> assets with no readable copy left
+
+
+def status(db: Session) -> CatalogStatus:
+    volumes = []
+    for volume in db.query(Volume).order_by(Volume.name):
+        counts = dict(
+            db.query(Copy.status, func.count(Copy.id)).filter(Copy.volume_id == volume.id).group_by(Copy.status)
+        )
+        size = db.query(func.coalesce(func.sum(Copy.size), 0)).filter(
+            Copy.volume_id == volume.id, Copy.status == OK).scalar()
+        volumes.append(VolumeStatus(volume.name, volume.role, volume.serial, volume.label, volume.last_scanned,
+                                    counts.get(OK, 0), size, counts.get(ERROR, 0), counts.get(MISSING, 0)))
+
+    assets_by_kind = dict(db.query(Asset.kind, func.count(Asset.id)).group_by(Asset.kind))
+
+    readable_volumes = (
+        db.query(Copy.asset_id, func.count(func.distinct(Copy.volume_id)).label('n'))
+        .filter(Copy.status == OK, Copy.asset_id.isnot(None))
+        .group_by(Copy.asset_id)
+        .subquery()
+    )
+    single = dict(
+        db.query(Asset.kind, func.count(Asset.id))
+        .join(readable_volumes, readable_volumes.c.asset_id == Asset.id)
+        .filter(readable_volumes.c.n == 1)
+        .group_by(Asset.kind)
+    )
+    none = dict(
+        db.query(Asset.kind, func.count(Asset.id))
+        .outerjoin(readable_volumes, readable_volumes.c.asset_id == Asset.id)
+        .filter(readable_volumes.c.asset_id.is_(None))
+        .group_by(Asset.kind)
+    )
+    return CatalogStatus(volumes, assets_by_kind, single, none)
+
+
+def single_copy_files(db: Session, kind: Optional[str] = None) -> list[tuple[str, str]]:
+    """(volume name, rel_path) of the files whose content is readable on only one disk"""
+    readable_volumes = (
+        db.query(Copy.asset_id, func.count(func.distinct(Copy.volume_id)).label('n'))
+        .filter(Copy.status == OK, Copy.asset_id.isnot(None))
+        .group_by(Copy.asset_id)
+        .subquery()
+    )
+    query = (
+        db.query(Volume.name, Copy.rel_path)
+        .join(Copy, Copy.volume_id == Volume.id)
+        .join(readable_volumes, readable_volumes.c.asset_id == Copy.asset_id)
+        .join(Asset, Asset.id == Copy.asset_id)
+        .filter(readable_volumes.c.n == 1, Copy.status == OK)
+    )
+    if kind:
+        query = query.filter(Asset.kind == kind)
+    return sorted(query.all(), key=lambda row: (row[0], row[1].lower()))
+

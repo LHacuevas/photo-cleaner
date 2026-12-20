@@ -107,6 +107,40 @@ Tres agentes revisaron API, núcleo y frontend. Corregidos, con 17 tests nuevos 
 - [ ] Vista de línea de tiempo (los endpoints `by-month` ya existen).
 - [ ] Papelera con "vaciar definitivamente" y confirmación.
 
+## Fase 6 — Archivo y catálogo (2026-12-20)
+
+Objetivo: saber en todo momento dónde está cada foto (PC, Backup A, Backup B, discos antiguos), con el mapa
+y la línea temporal funcionando aunque los discos estén desconectados, y no borrar nunca un original que no
+tenga dos copias verificadas.
+
+Modelo: se separa **la foto** (`assets`, identificada por el sha256 de su contenido) de **sus copias**
+(`copies`: volumen + ruta relativa + variante + sha256 de esa copia + estado). Los discos (`volumes`) se
+identifican por el número de serie del volumen de Windows, no por la letra ni con archivos marcadores.
+
+Principios de seguridad:
+
+- Catalogar es **solo lectura**: no se escribe nada en los discos catalogados.
+- Las rutas desaparecidas se marcan como `falta`; el catálogo nunca olvida una foto.
+- Los archivos que no se pueden leer se registran como `error` (señal de disco que empieza a fallar).
+- La comparación entre discos es por contenido, no por nombre ni estructura de carpetas.
+
+Pasos:
+
+- [x] 1. Tablas `volumes`, `assets` y `copies` (migración 0002). `catalog.py escanear` cataloga un disco
+      (sha256, EXIF, GPS, zona horaria, phash) y se puede retomar; `comparar` informa de qué hay solo en un disco,
+      de las rutas con contenido distinto y de los archivos ilegibles (CSV para Excel); `estado` lista los discos
+      y las fotos con una sola copia.
+- [ ] 2. Comparar los dos discos antiguos y corregir las diferencias hasta que los dos tengan lo mismo.
+- [ ] 3. Enlazar el flujo actual (`photos`) con `assets`: cada foto del PC pasa a ser un asset con una copia en el
+      volumen «PC». Al reescanear, marcar las copias como `falta` en lugar de olvidar la foto.
+- [ ] 4. `backup.py` registra cada copia en `copies`, escribe el uuid del asset en el EXIF (`ImageUniqueID`) de las
+      copias reducidas, escribe `Rating=5` en las favoritas y verifica por hash. Copia del catálogo a los dos discos.
+- [ ] 5. Vista «se puede borrar»: fotos con al menos 2 copias verificadas en volúmenes de backup distintos.
+- [ ] 6. Miniaturas en una caché central (por uuid del asset), y mapa y línea temporal sobre `assets` con los
+      filtros «en qué disco está» y «menos de 2 copias».
+- [ ] 7. `catalog.py verificar`: volver a leer un disco y comparar hashes (deterioro silencioso).
+- [ ] 8. Vídeos: fecha y GPS con ffprobe.
+
 ## Ideas a más largo plazo (backlog del antiguo TODO.md)
 
 - Reconocimiento facial y agrupación por persona; reconocimiento de objetos y escenas.

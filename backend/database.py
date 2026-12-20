@@ -3,7 +3,10 @@ Database models and initialization
 SQLite database for storing photo metadata, hashes, and relationships
 """
 
-from sqlalchemy import create_engine, event, inspect, Column, Integer, String, Float, DateTime, Boolean, ForeignKey
+from sqlalchemy import (
+    create_engine, event, inspect, BigInteger, Column, Integer, String, Float, DateTime, Boolean, ForeignKey,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 from datetime import datetime, timezone
 import math
@@ -119,9 +122,80 @@ class SimilarGroup(Base):
 class PhotoSimilarGroup(Base):
     """Association table for many-to-many relationship"""
     __tablename__ = "photo_similar_groups"
-    
+
     photo_id = Column(Integer, ForeignKey("photos.id"), primary_key=True)
     group_id = Column(Integer, ForeignKey("similar_groups.id"), primary_key=True)
+
+
+# --- Archive catalog: where every photo lives (see docs/IMPROVEMENT_PLAN.md, Fase 6) ---
+
+class Volume(Base):
+    """A disk (PC drive, backup disk, old archive disk), identified by its Windows volume serial"""
+    __tablename__ = "volumes"
+
+    id = Column(Integer, primary_key=True)
+    serial = Column(String, nullable=False, unique=True)
+    name = Column(String, nullable=False, unique=True)  # chosen by the user: "WD 4TB azul"
+    label = Column(String)  # file system label, as last seen
+    role = Column(String, nullable=False, default="archivo")  # trabajo | backup | archivo
+    total_bytes = Column(BigInteger)
+    created_at = Column(DateTime, default=utcnow)
+    last_seen = Column(DateTime)
+    last_scanned = Column(DateTime)
+
+    copies = relationship("Copy", back_populates="volume")
+
+
+class Asset(Base):
+    """A photo/video/file as content: one row however many copies exist"""
+    __tablename__ = "assets"
+
+    id = Column(Integer, primary_key=True)
+    uuid = Column(String, nullable=False, unique=True)
+    sha256 = Column(String, nullable=False, unique=True)  # of the original content
+    size = Column(BigInteger)
+    kind = Column(String, nullable=False, index=True)  # photo | video | other
+    format = Column(String)
+    width = Column(Integer)
+    height = Column(Integer)
+
+    date_taken = Column(DateTime, index=True)  # local time at the place it was taken
+    date_offset = Column(String)  # EXIF OffsetTimeOriginal, "+01:00"
+    camera_make = Column(String)
+    camera_model = Column(String)
+    lens_model = Column(String)
+    gps_latitude = Column(Float)
+    gps_longitude = Column(Float)
+    gps_altitude = Column(Float)
+    phash = Column(String, index=True)
+    dhash = Column(String)
+
+    created_at = Column(DateTime, default=utcnow)
+
+    copies = relationship("Copy", back_populates="asset")
+
+
+class Copy(Base):
+    """One file on one volume. Unreadable files have status 'error' and no asset."""
+    __tablename__ = "copies"
+    __table_args__ = (UniqueConstraint("volume_id", "rel_path"),)
+
+    id = Column(Integer, primary_key=True)
+    volume_id = Column(Integer, ForeignKey("volumes.id"), nullable=False)
+    asset_id = Column(Integer, ForeignKey("assets.id"), index=True)
+    rel_path = Column(String, nullable=False)  # relative to the volume root, "/" separators
+    variant = Column(String, nullable=False, default="original")  # original | reducida
+    size = Column(BigInteger)
+    mtime_ns = Column(BigInteger)
+    sha256 = Column(String, index=True)  # of this file (differs from the asset's for reduced copies)
+    status = Column(String, nullable=False, default="ok", index=True)  # ok | falta | error
+    error = Column(String)
+    first_seen = Column(DateTime, default=utcnow)
+    last_seen = Column(DateTime)
+    verified_at = Column(DateTime)  # last time its content was hashed
+
+    volume = relationship("Volume", back_populates="copies")
+    asset = relationship("Asset", back_populates="copies")
 
 
 # Database setup
