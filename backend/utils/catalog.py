@@ -9,6 +9,7 @@ marked 'error' with the message, keeping what was known about it before.
 import hashlib
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import uuid as uuid_lib
@@ -106,6 +107,42 @@ def volume_info(path: Path) -> VolumeInfo:
         return VolumeInfo(root, f"{serial.value:08X}", label.value or None, total)
 
     return VolumeInfo(root, f"dev-{os.stat(root).st_dev}", None, total)
+
+
+# Walks from the disk of a drive letter up its USB device to the root hub port it hangs from.
+# The ACPI name of that port says the speed it was connected at: HSxx = USB 2.0 (High-Speed),
+# SSxx = USB 3 (SuperSpeed). Behind a hub, the first ancestor on a root port tells the same.
+_USB_PORT_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$disk = Get-Partition -DriveLetter '__LETTER__' | Get-Disk
+if ($disk.BusType -ne 'USB') { 'nousb'; exit }
+$id = ($disk.Path -replace '^\\\\\?\\', '' -replace '#\{[^}]+\}$', '') -replace '#', '\'
+for ($i = 0; $i -lt 6 -and $id; $i++) {
+    $paths = (Get-PnpDeviceProperty -InstanceId $id -KeyName DEVPKEY_Device_LocationPaths -ErrorAction SilentlyContinue).Data
+    foreach ($p in $paths) { if ($p -match 'ACPI\((HS|SS)[0-9A-F]*\)$') { $Matches[1]; exit } }
+    $id = (Get-PnpDeviceProperty -InstanceId $id -KeyName DEVPKEY_Device_Parent -ErrorAction SilentlyContinue).Data
+}
+'unknown'
+"""
+
+
+def usb_link(root: Path) -> Optional[str]:
+    """
+    'usb2' or 'usb3': the speed a USB disk is connected at right now (Windows only). None when
+    the disk is not USB or it cannot be told. A USB 3 disk on a USB 2.0 cable reads ~40 MB/s.
+    """
+    letter = str(root)[:1]
+    if sys.platform != 'win32' or not letter.isalpha():
+        return None
+    try:
+        output = subprocess.run(
+            ['powershell', '-NoProfile', '-NonInteractive', '-Command',
+             _USB_PORT_SCRIPT.replace('__LETTER__', letter.upper())],
+            capture_output=True, text=True, timeout=30,
+        ).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {'HS': 'usb2', 'SS': 'usb3'}.get(output[-1] if output else '')
 
 
 def file_kind(path: Path) -> str:

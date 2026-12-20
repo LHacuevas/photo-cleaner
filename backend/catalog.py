@@ -32,12 +32,14 @@ import re
 import shutil
 import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 from config import BACKEND_DIR
 from database import SessionLocal, init_db
-from utils.catalog import DEFAULT_WORKERS, ROLES, CatalogError, compare, scan, single_copy_files, status
+from utils.catalog import (DEFAULT_WORKERS, ROLES, CatalogError, compare, scan, single_copy_files, status,
+                           usb_link)
 
 REPORTS_DIR = BACKEND_DIR / 'informes'
 KIND_NAMES = {'photo': 'fotos', 'video': 'vídeos', 'other': 'otros'}
@@ -127,13 +129,48 @@ def _write_problems_csv(result, path: Path):
             writer.writerow([result.volume, rel_path, size, problem])
 
 
+ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x00000001, 0x00000002
+
+
+@contextmanager
+def keep_awake(screen: bool = False):
+    """
+    Keep Windows from going to sleep while the scan runs. Left alone, a laptop with modern
+    standby goes to sleep when the screen turns off for inactivity, and that freezes the scan.
+    The screen may still turn off unless `screen`. Closing the lid or pressing the power
+    button still puts it to sleep.
+    """
+    if sys.platform != 'win32':
+        yield
+        return
+    import ctypes
+    set_state = ctypes.windll.kernel32.SetThreadExecutionState
+    set_state.argtypes = [ctypes.c_uint]
+    set_state.restype = ctypes.c_uint
+    set_state(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | (ES_DISPLAY_REQUIRED if screen else 0))
+    try:
+        yield
+    finally:
+        set_state(ES_CONTINUOUS)
+
+
+def warn_if_usb2(path: Path):
+    if usb_link(Path(Path(path).resolve().anchor)) == 'usb2':
+        print("  ¡AVISO! Este disco está conectado a velocidad USB 2.0: leerá a unos 40 MB/s como mucho.\n"
+              "  Si el disco y el puerto son USB 3, el culpable suele ser el cable (muchos cables USB-C solo\n"
+              "  son USB 2.0) o un conector que no entra hasta el fondo. Puedes parar con Ctrl+C, cambiarlo\n"
+              "  y relanzar: lo catalogado se guarda.")
+
+
 def cmd_scan(db, args) -> int:
     print(f"Catalogando {args.ruta} (solo lectura). Listando archivos…")
+    warn_if_usb2(args.ruta)
     progress = ProgressLine()
     # Each damaged photo is counted and saved in the catalog: one log line per file only buries
     # the progress line
     logging.getLogger('utils.image_processing').setLevel(logging.CRITICAL)
-    result = scan(db, args.ruta, args.nombre, args.rol, args.hilos, progress)
+    with keep_awake(args.pantalla_encendida):
+        result = scan(db, args.ruta, args.nombre, args.rol, args.hilos, progress)
     print(f"\nDisco «{result.volume}» — {result.root} · tiempo total {progress.total_time}")
     print(f"  {result.files} archivos: {result.unchanged} ya catalogados sin cambios, {result.new} nuevos")
     if result.moved:
@@ -255,6 +292,9 @@ def main(argv=None) -> int:
     p.add_argument('--rol', choices=ROLES, help='archivo (por defecto), backup o trabajo')
     p.add_argument('--hilos', type=int, default=DEFAULT_WORKERS,
                    help=f'archivos a la vez (por defecto {DEFAULT_WORKERS}; en un disco duro lento, prueba con 2-4)')
+    p.add_argument('--pantalla-encendida', action='store_true',
+                   help='no dejar que se apague la pantalla mientras escanea (el PC nunca se suspende '
+                        'mientras escanea; esto es por si aun así se suspende al apagarse la pantalla)')
 
     p = commands.add_parser('comparar', help='comparar el contenido de dos discos')
     p.add_argument('disco_a')

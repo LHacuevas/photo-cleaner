@@ -349,7 +349,9 @@ Notas:
 
 - **Solo lectura.** No escribe nada en el disco. Lo único que crea son los informes, en `backend\informes\`.
 - **Cada disco se reconoce por su número de serie**, aunque cambie de letra. La primera vez hay que darle un nombre.
-- **Se puede interrumpir** con Ctrl+C. Al relanzarlo, lo que ya está catalogado y no ha cambiado no se vuelve a leer. Procesa unos 150 MB/s con 8 hilos: 600 GB tardan entre una hora y hora y media en un SSD USB, algo más en un disco duro. Si un disco duro va lento, prueba con `--hilos 4`.
+- **Se puede interrumpir** con Ctrl+C. Al relanzarlo, lo que ya está catalogado y no ha cambiado no se vuelve a leer. Procesa unos 150-230 MB/s con 8 hilos: 600 GB tardan entre 45 minutos y una hora en un SSD USB, algo más en un disco duro. Si un disco duro va lento, prueba con `--hilos 4`.
+- **Avisa si el disco va por USB 2.0.** Entonces no pasa de unos 40 MB/s. Si el disco y el puerto son USB 3, casi siempre es el cable (muchos cables USB-C solo son USB 2.0) o un conector que no entra hasta el fondo.
+- **El PC no se suspende mientras escanea**, aunque dejes de usarlo; la pantalla sí se puede apagar. Cerrar la tapa o pulsar el botón de encendido sí lo suspende, y el escaneo se queda parado hasta que vuelvas. Si aun así se suspende al apagarse la pantalla, añade `--pantalla-encendida`.
 - **Puedes reorganizar carpetas.** Si mueves carpetas dentro del mismo disco, el siguiente escaneo reconoce los archivos movidos (mismo nombre, tamaño y fecha de modificación, y ya no están en la ruta antigua) y no los vuelve a leer. Una copia sí se vuelve a leer, porque el original sigue donde estaba.
 - **Miniaturas en el PC.** De cada foto se guarda una miniatura de 300 px en `backend\catalog_cache\` (unos 2 GB por cada 100.000 fotos), para revisar el archivo con los discos desconectados. Para guardarlas en otro sitio, usa `PHOTO_CLEANER_CATALOG_CACHE` en `backend\.env`.
 - **No uses el botón «Scan» de la aplicación con los discos de archivo.** Crea carpetas de trabajo dentro del disco y mueve los descartes, así que el disco dejaría de ser igual a su pareja.
@@ -370,6 +372,7 @@ Presta especial atención a:
 
 - **Archivos que no se pueden leer.** Suelen ser el primer aviso de que un disco empieza a fallar.
 - **Archivos que han desaparecido** desde el escaneo anterior. El catálogo nunca los olvida: quedan marcados como «falta».
+- **Archivos vacíos (0 bytes) y fotos que no se abren.** Suelen ser copias que no se completaron. Cada escaneo los cuenta y deja la lista en `backend\informes\problemas_<disco>_<fecha>.csv`. Al comparar con otro disco, el CSV dice si allí hay una copia buena (en la misma ruta o con el mismo nombre) para recuperarla.
 
 `estado --una-copia` guarda en un CSV las fotos que solo están en un disco.
 

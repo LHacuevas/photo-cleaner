@@ -457,6 +457,7 @@ def test_cli_scan_compare_and_status(db, disks, tmp_path, monkeypatch, capsys):
     fill_disk(disk_a)
     (disk_b / "x.txt").write_text("x")
     monkeypatch.setattr(catalog_cli, 'REPORTS_DIR', tmp_path / "informes")
+    monkeypatch.setattr(catalog_cli, 'usb_link', lambda root: None)
 
     assert catalog_cli.main(["escanear", str(disk_a), "--nombre", "Disco A"]) == 0
     assert catalog_cli.main(["escanear", str(disk_b)]) == 2  # unknown disk without a name
@@ -471,3 +472,56 @@ def test_cli_scan_compare_and_status(db, disks, tmp_path, monkeypatch, capsys):
     (single,) = (tmp_path / "informes").glob("una_sola_copia_*.csv")
     assert "Disco A;2024/2024-05/IMG_1.jpg" in single.read_text(encoding="utf-8-sig")
     assert "no está registrado" in capsys.readouterr().err
+
+
+@pytest.fixture
+def fake_powershell(monkeypatch):
+    calls = []
+
+    def install(stdout):
+        def run(cmd, **kwargs):
+            calls.append(cmd)
+            return catalog.subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+        monkeypatch.setattr(catalog.sys, 'platform', 'win32')
+        monkeypatch.setattr(catalog.subprocess, 'run', run)
+        return calls
+    return install
+
+
+@pytest.mark.parametrize("stdout, expected", [
+    ("HS\n", "usb2"), ("SS\n", "usb3"), ("nousb\n", None), ("unknown\n", None), ("", None),
+])
+def test_usb_link_reads_the_root_hub_port_of_the_disk(fake_powershell, stdout, expected):
+    calls = fake_powershell(stdout)
+
+    assert catalog.usb_link(Path("d:/")) == expected
+    assert "-DriveLetter 'D'" in calls[0][-1]
+
+
+def test_usb_link_gives_up_quietly_when_powershell_fails(monkeypatch):
+    def broken(*args, **kwargs):
+        raise catalog.subprocess.TimeoutExpired("powershell", 30)
+    monkeypatch.setattr(catalog.sys, 'platform', 'win32')
+    monkeypatch.setattr(catalog.subprocess, 'run', broken)
+
+    assert catalog.usb_link(Path("D:/")) is None
+
+
+def test_cli_scan_warns_on_usb2_and_keeps_the_pc_awake(db, disks, tmp_path, monkeypatch, capsys):
+    disk_a, _ = disks
+    fill_disk(disk_a)
+    monkeypatch.setattr(catalog_cli, 'REPORTS_DIR', tmp_path / "informes")
+    monkeypatch.setattr(catalog_cli, 'usb_link', lambda root: 'usb2')
+    awake = []
+
+    @catalog_cli.contextmanager
+    def fake_keep_awake(screen=False):
+        awake.append(('on', screen))
+        yield
+        awake.append(('off', screen))
+    monkeypatch.setattr(catalog_cli, 'keep_awake', fake_keep_awake)
+
+    assert catalog_cli.main(["escanear", str(disk_a), "--nombre", "Disco A", "--pantalla-encendida"]) == 0
+
+    assert "USB 2.0" in capsys.readouterr().out
+    assert awake == [('on', True), ('off', True)]
