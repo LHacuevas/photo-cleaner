@@ -14,13 +14,22 @@ no se vuelve a leer.
   comparar  compara el contenido de dos discos (o de una carpeta de cada uno): qué hay
             solo en uno, qué archivos no se pueden leer y cuáles han desaparecido.
             Deja un CSV (separado por ';', para Excel) en backend/informes/.
-  estado    discos catalogados y archivos que solo están en un disco.
+  cobertura en cuántos discos está cada foto o vídeo (por defecto, todos los discos
+            menos el del PC) y qué le falta a cada uno para tenerlo todo. Los archivos
+            vacíos y las fotos dañadas van aparte: no se copian, hay que recuperarlos.
+  estado    discos catalogados, archivos que solo están en un disco y las últimas
+            ejecuciones.
+
+Cada escanear, comparar y cobertura queda apuntado en el historial (cuándo, de qué
+discos, cuánto tardó, cómo acabó y sus números), también si se interrumpe con Ctrl+C.
 
 Uso (desde backend/):
     python catalog.py escanear E:\\ --nombre "WD 4TB azul"
     python catalog.py escanear F:\\ --nombre "Seagate 2TB"
     python catalog.py comparar "WD 4TB azul" "Seagate 2TB"
     python catalog.py comparar "WD 4TB azul" "Seagate 2TB" --en-a Fotos --en-b "Backup/Fotos"
+    python catalog.py cobertura
+    python catalog.py cobertura "WD 4TB azul" "Seagate 2TB" --todos
     python catalog.py estado
     python catalog.py estado --una-copia
 """
@@ -33,13 +42,16 @@ import shutil
 import sys
 import time
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from config import BACKEND_DIR
 from database import SessionLocal, init_db
-from utils.catalog import (DEFAULT_WORKERS, ROLES, CatalogError, compare, scan, single_copy_files, status,
-                           usb_link)
+from utils.catalog import (BOTH, DEFAULT_WORKERS, GONE, ONLY, ROLES, CatalogError, compare, coverage, folder_comparison,
+                           scan, single_copy_files,
+                           status, usb_link)
+from utils.catalog_runs import (ERROR, INTERRUPTED, OK, WARNINGS, compare_summary, coverage_summary, finish_run,
+                                recent_runs, scan_summary, start_run)
 
 REPORTS_DIR = BACKEND_DIR / 'informes'
 KIND_NAMES = {'photo': 'fotos', 'video': 'vídeos', 'other': 'otros'}
@@ -78,9 +90,12 @@ class ProgressLine:
         self.last_drawn = 0.0
         self.every = every
         self.width = 0
+        self.result = None  # the scan's numbers so far, for the history if it is interrupted
 
     def __call__(self, done: int, total: int, bytes_done: int, bytes_total: int, result=None):
         now = time.monotonic()
+        if result is not None:
+            self.result = result
         if done == 0:
             # Listing the disk comes first and can take minutes: it must not count in the speed
             self.reading_started = now
@@ -169,8 +184,15 @@ def cmd_scan(db, args) -> int:
     # Each damaged photo is counted and saved in the catalog: one log line per file only buries
     # the progress line
     logging.getLogger('utils.image_processing').setLevel(logging.CRITICAL)
-    with keep_awake(args.pantalla_encendida):
-        result = scan(db, args.ruta, args.nombre, args.rol, args.hilos, progress)
+    try:
+        with keep_awake(args.pantalla_encendida):
+            result = scan(db, args.ruta, args.nombre, args.rol, args.hilos, progress)
+    except KeyboardInterrupt:
+        if progress.result is not None:
+            args.run.update(volumes=[progress.result.volume], target=progress.result.root,
+                            summary=scan_summary(progress.result))
+        raise
+    args.run.update(volumes=[result.volume], target=result.root, summary=scan_summary(result))
     print(f"\nDisco «{result.volume}» — {result.root} · tiempo total {progress.total_time}")
     print(f"  {result.files} archivos: {result.unchanged} ya catalogados sin cambios, {result.new} nuevos")
     if result.moved:
@@ -191,6 +213,7 @@ def cmd_scan(db, args) -> int:
     if result.problems:
         report = REPORTS_DIR / f"problemas_{_safe_name(result.volume)}_{datetime.now():%Y%m%d-%H%M}.csv"
         _write_problems_csv(result, report)
+        args.run['report'] = str(report)
         print(f"  Lista de archivos con problemas: {report}")
         print("  Para ver si otro disco tiene la copia buena: cataloga ese disco y usa «comparar».")
     for problem in result.unreadable_dirs[:20]:
@@ -214,9 +237,43 @@ def _write_compare_csv(result, path: Path):
             ])
 
 
+FOLDERS_SHOWN = 10
+
+
+def _print_folder_differences(db, here: str, other: str):
+    """Where the files that only `here` has are: the folders with most of them, and their partners"""
+    result = folder_comparison(db, here, other)
+    root = result.folders[0]
+    tops = [f for f in result.folders if f.parent == '' and f.partner is not None and f.partner != f.path]
+    if tops:
+        print(f"\nEn «{other}» las carpetas de «{here}» están en otro sitio:")
+        for folder in tops[:FOLDERS_SHOWN]:
+            print(f"  {folder.path}  ->  {folder.partner or '(raíz)'}")
+    if not root.only:
+        return
+
+    rows = []
+    for path, files in result.files.items():
+        own_only = sum(1 for f in files if f.situation == ONLY)
+        if own_only:
+            own_present = sum(1 for f in files if f.situation != GONE)
+            own_both = sum(1 for f in files if f.situation == BOTH)
+            rows.append((own_only, own_present, own_both, path))
+    rows.sort(key=lambda r: (-r[0], r[3].lower()))
+    print(f"\nLo que solo tiene «{here}»: {root.only} archivos, {human_size(root.only_bytes)}, "
+          f"en {len(rows)} carpetas" + (f" ({root.versions} tienen en «{other}» otra versión de la misma foto)"
+                                       if root.versions else '') + ":")
+    for own_only, own_present, own_both, path in rows[:FOLDERS_SHOWN]:
+        whole = "   <- no está en el otro disco" if own_both == 0 else ''
+        print(f"  {own_only:>7} de {own_present:<7} {path or '(raíz)'}{whole}")
+    if len(rows) > FOLDERS_SHOWN:
+        print(f"  … y {len(rows) - FOLDERS_SHOWN} carpetas más")
+
+
 def cmd_compare(db, args) -> int:
     result = compare(db, args.disco_a, args.disco_b, args.en_a or '', args.en_b or '')
     a, b = result.name_a, result.name_b
+    args.run.update(volumes=[a, b], summary=compare_summary(result))
     print(f"A = «{a}»{' / ' + args.en_a if args.en_a else ''}: {result.files_a} archivos, {human_size(result.bytes_a)}")
     print(f"B = «{b}»{' / ' + args.en_b if args.en_b else ''}: {result.files_b} archivos, {human_size(result.bytes_b)}")
     print(f"  Contenidos en los dos discos: {result.common}")
@@ -239,10 +296,94 @@ def cmd_compare(db, args) -> int:
         print("\nLos dos tienen exactamente el mismo contenido.")
         return 0
 
+    if not args.en_a and not args.en_b:
+        _print_folder_differences(db, a, b)
+        _print_folder_differences(db, b, a)
+        print("\nCarpeta a carpeta, con la lista de archivos de cada una: en la aplicación, Archive catalog > Compare.")
+
     report = args.informe or REPORTS_DIR / (
         f"comparacion_{_safe_name(a)}_vs_{_safe_name(b)}_{datetime.now():%Y%m%d-%H%M}.csv")
     _write_compare_csv(result, report)
+    args.run['report'] = str(report)
     print(f"\nDetalle ({len(result.rows)} filas): {report}")
+    return 1
+
+
+def _write_coverage_csv(result, path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n = len(result.volumes)
+    with open(path, 'w', newline='', encoding='utf-8-sig') as f:
+        writer = csv.writer(f, delimiter=';')
+        writer.writerow(['situación', 'tipo', 'fecha de la foto', 'tamaño (bytes)', *result.volumes, 'nota'])
+        for row in result.rows:
+            situation = 'sin copia legible' if row.readable_on == 0 else f"en {row.readable_on} de {n} discos"
+            writer.writerow([
+                situation, KIND_NAMES.get(row.kind, row.kind),
+                row.date_taken.strftime('%Y-%m-%d %H:%M:%S') if row.date_taken else '',
+                row.size if row.size is not None else '',
+                *(row.places[name] for name in result.volumes), row.note,
+            ])
+        for item in result.flagged_files:
+            writer.writerow([
+                f"{item.problem}: recuperar", '', '', '',
+                *(item.rel_path if name == item.volume else '' for name in result.volumes), item.note,
+            ])
+
+
+def _plural_disks(n: int, total: int) -> str:
+    if n == 0:
+        return 'sin copia legible'
+    if n == total:
+        return 'en los dos discos' if total == 2 else f'en los {total} discos'
+    return 'en 1 disco' if n == 1 else f'en {n} discos'
+
+
+def cmd_coverage(db, args) -> int:
+    result = coverage(db, args.discos or None, None if args.todos else ('photo', 'video'))
+    n = len(result.volumes)
+    args.run.update(volumes=list(result.volumes), summary=coverage_summary(result))
+    what = 'archivos' if args.todos else 'fotos y vídeos'
+    print(f"Discos: {', '.join('«' + name + '»' for name in result.volumes)}")
+    if result.unfinished:
+        print(f"  ¡AVISO! El escaneo de {', '.join('«' + name + '»' for name in result.unfinished)} no ha terminado: "
+              "lo que aún no se ha leído cuenta como que falta, así que los números cambiarán.")
+    print(f"{result.total} {what} distintos ({human_size(result.total_bytes)}), comparados por contenido:")
+    for count in sorted(result.by_count, reverse=True):
+        contents, size = result.by_count[count]
+        line = f"  {_plural_disks(count, n):<20} {contents:>9}  {human_size(size):>10}"
+        if count == 1 and n > 1:
+            line += "   ← una sola copia: lo primero que hay que proteger"
+        elif count == 0:
+            line += "   ← ¡ATENCIÓN! no se pueden leer en ningún disco"
+        print(line)
+
+    if n > 1:
+        print("\nLe falta a cada disco para tenerlo todo (lo que copiaría «Sync disks» en Archive catalog):")
+        for name in result.volumes:
+            contents, size = result.missing[name]
+            extra = []
+            if result.unreadable[name]:
+                extra.append(f"{result.unreadable[name]} porque allí no se leen")
+            if result.gone[name]:
+                extra.append(f"{result.gone[name]} porque desaparecieron")
+            print(f"  {name:<24} {contents:>9}  {human_size(size):>10}"
+                  + (f"   (de ellos, {', '.join(extra)})" if extra else ''))
+
+    if result.flagged_files:
+        print("\nArchivos vacíos o fotos que no se abren (no se copian: hay que recuperarlos de otro sitio):")
+        for name in result.volumes:
+            if result.flagged[name]:
+                print(f"  {name:<24} {result.flagged[name]:>9}")
+
+    if result.complete and not result.flagged_files:
+        if n > 1:
+            print(f"\nTodo está {_plural_disks(n, n)}.")
+        return 0
+
+    report = args.informe or REPORTS_DIR / f"cobertura_{datetime.now():%Y%m%d-%H%M}.csv"
+    _write_coverage_csv(result, report)
+    args.run['report'] = str(report)
+    print(f"\nDetalle ({len(result.rows) + len(result.flagged_files)} filas, una columna por disco): {report}")
     return 1
 
 
@@ -250,6 +391,7 @@ def cmd_status(db, args) -> int:
     report = status(db)
     if not report.volumes:
         print("Todavía no hay ningún disco catalogado. Empieza con: python catalog.py escanear E:\\ --nombre \"...\"")
+        _print_runs(db, args.ultimas)  # a first scan that failed still says why
         return 0
 
     print("Discos:")
@@ -279,7 +421,72 @@ def cmd_status(db, args) -> int:
             writer.writerow(['disco', 'ruta'])
             writer.writerows(rows)
         print(f"\n{len(rows)} archivos en un solo disco: {path}")
+
+    _print_runs(db, args.ultimas)
     return 0
+
+
+def _print_runs(db, limit: int):
+    runs = recent_runs(db, limit=limit)
+    if runs:
+        print("\nÚltimas ejecuciones (hora local):")
+        for run in runs:
+            print(f"  {_run_line(run)}")
+
+
+def _local(moment: datetime) -> str:
+    return moment.replace(tzinfo=timezone.utc).astimezone().strftime('%Y-%m-%d %H:%M')
+
+
+def _run_numbers(run) -> str:
+    s = run.summary
+    if run.command == 'escanear' and s:
+        parts = [f"{s.get('files', 0)} archivos", f"{s.get('new', 0)} nuevos"]
+        parts += [f"{s[key]} {what}" for key, what in (
+            ('changed', 'cambiados'), ('missing', 'desaparecidos'), ('errors', 'ilegibles'),
+            ('empty', 'vacíos'), ('damaged_images', 'dañadas')) if s.get(key)]
+        return ', '.join(parts)
+    if run.command == 'comparar' and s:
+        if s.get('identical'):
+            return 'idénticos'
+        return f"{s.get('common', 0)} en los dos, {s.get('only_a', 0)} solo en A, {s.get('only_b', 0)} solo en B"
+    if run.command == 'cobertura' and s:
+        single = s.get('by_count', {}).get('1', 0)
+        return f"{s.get('total', 0)} distintos" + (f", {single} en un solo disco" if single else '') \
+            + (', todo completo' if s.get('complete') else '')
+    if run.command in ('copiar', 'reparar', 'sincronizar') and s:
+        parts = [f"{s.get('copied', 0)} copiados ({human_size(s.get('bytes', 0))})"]
+        targets = s.get('targets') or {}
+        if len(targets) > 1:
+            parts[0] += ': ' + ', '.join(f"«{name}» {t.get('copied', 0)}" for name, t in targets.items())
+        parts += [f"{s[key]} {what}" for key, what in (
+            ('replaced_versions', 'sustituyen a una versión reducida'), ('replaced_damaged', 'sustituyen a un dañado'),
+            ('set_aside', 'dañados apartados'), ('deleted', 'vacíos borrados'),
+            ('failed', 'fallidos'), ('skipped', 'omitidos')) if s.get(key)]
+        return ', '.join(parts)
+    if run.command == 'renombrar' and s:
+        # '->' and not an arrow: the console may not be able to print one
+        return f"{s.get('from')} -> {s.get('to')}, {s.get('files_moved', 0)} archivos"
+    return ''
+
+
+def _run_line(run) -> str:
+    names = [f"«{name}»" for name in run.volumes]
+    if run.command == 'sincronizar' and names:
+        what = ' <-> '.join(names)
+    elif run.command == 'copiar' and names:
+        what = f"{names[0]} -> {' / '.join(names[1:])}"
+    elif run.command == 'reparar' and len(names) > 1:
+        # volumes = [disk repaired, disk the good copies come from]
+        what = f"{names[0]} con copias de {names[1]}"
+    else:
+        what = ' / '.join(names)
+    if run.command in ('escanear', 'copiar', 'reparar') and run.target:
+        what += f" {run.target}"
+    took = _duration(run.seconds) if run.seconds is not None else 'sin terminar'
+    details = run.error or _run_numbers(run)
+    return (f"{_local(run.started_at)}  {run.command:<9} {what}  ·  {took}  ·  {run.outcome}"
+            + (f"  ·  {details}" if details else ''))
 
 
 def main(argv=None) -> int:
@@ -303,10 +510,16 @@ def main(argv=None) -> int:
     p.add_argument('--en-b', help='comparar solo esta carpeta del disco B (ruta desde la raíz)')
     p.add_argument('--informe', type=Path, help='dónde guardar el CSV')
 
+    p = commands.add_parser('cobertura', help='en cuántos discos está cada foto y qué le falta a cada disco')
+    p.add_argument('discos', nargs='*', help='discos a tener en cuenta (por defecto, todos menos el del PC)')
+    p.add_argument('--todos', action='store_true', help='también archivos que no son fotos ni vídeos')
+    p.add_argument('--informe', type=Path, help='dónde guardar el CSV')
+
     p = commands.add_parser('estado', help='discos catalogados y archivos con una sola copia')
     p.add_argument('--una-copia', nargs='?', const='', type=lambda s: Path(s) if s else '',
                    help='guardar en un CSV las fotos que están en un solo disco')
     p.add_argument('--todos', action='store_true', help='con --una-copia: también vídeos y otros archivos')
+    p.add_argument('--ultimas', type=int, default=10, help='cuántas ejecuciones del historial mostrar (por defecto 10)')
 
     args = parser.parse_args(argv)
     for attr in ('en_a', 'en_b'):
@@ -315,17 +528,45 @@ def main(argv=None) -> int:
 
     init_db()
     db = SessionLocal()
+    # What the command fills in for the history: volumes, target, summary, report
+    args.run = {}
+    run_id = start_run(db, args.orden, *_run_subject(args)) if args.orden in RECORDED else None
+    outcome, error = ERROR, None
     try:
-        handler = {'escanear': cmd_scan, 'comparar': cmd_compare, 'estado': cmd_status}[args.orden]
-        return handler(db, args)
+        handler = {'escanear': cmd_scan, 'comparar': cmd_compare, 'cobertura': cmd_coverage,
+                   'estado': cmd_status}[args.orden]
+        code = handler(db, args)
+        outcome = OK if code == 0 else WARNINGS
+        return code
     except CatalogError as e:
+        error = str(e)
         print(f"Error: {e}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
+        outcome = INTERRUPTED
         print("\nInterrumpido. Lo catalogado hasta ahora está guardado: relanza la misma orden para continuar.")
         return 130
+    except Exception as e:
+        error = f"{type(e).__name__}: {e}"
+        raise
     finally:
+        if run_id is not None:
+            db.rollback()  # whatever the command left half done must not hold the database
+            finish_run(db, run_id, outcome, error=error, **args.run)
         db.close()
+
+
+RECORDED = ('escanear', 'comparar', 'cobertura')
+
+
+def _run_subject(args) -> tuple:
+    """Disks and target known before the command runs (completed by it when it ends)"""
+    if args.orden == 'escanear':
+        return ([args.nombre] if args.nombre else []), str(args.ruta)
+    if args.orden == 'comparar':
+        folders = ' / '.join(f"{side}: {folder}" for side, folder in (('A', args.en_a), ('B', args.en_b)) if folder)
+        return [args.disco_a, args.disco_b], folders or None
+    return list(args.discos), None
 
 
 if __name__ == '__main__':

@@ -109,9 +109,9 @@ Tres agentes revisaron API, núcleo y frontend. Corregidos, con 17 tests nuevos 
 
 ## Fase 6 — Archivo y catálogo (2026-12-20)
 
-Objetivo: saber en todo momento dónde está cada foto (PC, Backup A, Backup B, discos antiguos), con el mapa
-y la línea temporal funcionando aunque los discos estén desconectados, y no borrar nunca un original que no
-tenga dos copias verificadas.
+Objetivo: saber en todo momento dónde está cada foto (el PC, que solo es zona de trabajo, y **tres discos de
+backup**), con el mapa y la línea temporal funcionando aunque los discos estén desconectados, y no borrar nunca
+un original que no tenga copias verificadas en al menos dos discos.
 
 Modelo: se separa **la foto** (`assets`, identificada por el sha256 de su contenido) de **sus copias**
 (`copies`: volumen + ruta relativa + variante + sha256 de esa copia + estado). Los discos (`volumes`) se
@@ -128,9 +128,24 @@ Principios de seguridad:
 - Las fotos antiguas **no se modifican** (ni favoritas en el EXIF ni reducción): un byte distinto cambia el hash y
   la copia deja de coincidir con la del otro disco. Las marcas viven en el catálogo (y como mucho en un `.xmp` al lado).
 
-Orden acordado (2026-12-20): primero catalogar y comparar los dos discos antiguos y dejarlos iguales; después
-limpiar desde el catálogo, sin tocar archivos, y aplicar los descartes a los dos discos a la vez en un paso
-explícito. Mientras tanto, las fotos nuevas del móvil siguen el flujo normal (no esperan a lo antiguo).
+Modelo de sincronización (2026-12-20, al pasar a tres discos): **el catálogo manda y los discos son réplicas**.
+Lo que debe existir son todas las fotos del catálogo menos las descartadas, y cada disco de backup debe tenerlas
+todas (en la variante acordada). Sincronizar es solo **completar lo que falta**, copiando desde un disco (o el PC)
+con una copia verificada; nunca se borra ni se sobrescribe. Los borrados solo los hace `aplicar-descartes`.
+No se usan sincronizadores genéricos (FreeFileSync, `robocopy /MIR`, rsync): un espejo propaga borrados y
+corrupciones, comparan por ruta y no por contenido, y no saben qué fotos están en peligro.
+
+Estructura: las fotos antiguas **no se reorganizan** (los nombres de carpeta, como «CADIZ Junio_2021», son
+información). Se elige un disco como estructura de referencia y lo que falte en los otros se copia con la misma
+ruta relativa, así que con el tiempo los tres convergen. Fotos nuevas: `Fotos/AAAA/AAAA-MM evento/`.
+
+Reglas: borrar del PC y del móvil solo con copias verificadas en ≥ 2 discos (el tercero se pone al día después);
+uno de los tres discos, fuera de casa (regla 3-2-1); el catálogo se copia a los tres discos tras cada sincronización;
+un disco con mala salud (CrystalDiskInfo) se trata solo como origen, no como réplica de confianza.
+
+Orden acordado (2026-12-20): catalogar los tres discos → `cobertura` → `sincronizar` hasta que los tres tengan la
+unión → limpiar desde el catálogo, sin tocar archivos → `aplicar-descartes` en los tres discos a la vez. Mientras
+tanto, las fotos nuevas del móvil siguen el flujo normal (no esperan a lo antiguo).
 
 Pasos:
 
@@ -138,22 +153,69 @@ Pasos:
       (sha256, EXIF, GPS, zona horaria, phash) y se puede retomar; `comparar` informa de qué hay solo en un disco,
       de las rutas con contenido distinto y de los archivos ilegibles (CSV para Excel); `estado` lista los discos
       y las fotos con una sola copia.
-- [ ] 2. Comparar los dos discos antiguos y corregir las diferencias hasta que los dos tengan lo mismo.
+- [ ] 2. Catalogar los tres discos antiguos (el SanDisk 1T, solo `D:\Fotos`, en marcha).
+- [x] 2a. `catalog.py cobertura`: en cuántos discos está cada foto (en 3, en 2, en 1, sin copia legible), qué le
+      falta a cada disco y cuánto ocupa, con CSV (una columna por disco con su ruta).
+- [x] 2b. Copiar lo que le falta a un disco, **desde la pantalla Compare** (decisión del 2026-12-23, en lugar de
+      `catalog.py sincronizar`): `utils/catalog_sync.py`. Por carpeta, a uno o varios discos; vista previa antes de
+      copiar; temporal → releer y comprobar el hash → renombrar → registrar en `copies`; conserva fechas; nunca
+      sobrescribe ni borra; se puede parar y relanzar. Decisiones del usuario: lo que falta va a la **carpeta pareja**
+      del destino (si no existe, se crea con el mismo nombre); si el destino tiene una **versión recomprimida** más
+      pequeña, se copia el original en su sitio y la pequeña se aparta a `_versiones_reducidas/` (y los vacíos o
+      dañados a `_dañados/`); los archivos cuyo nombre está ocupado por otro contenido no se copian salvo que se pida
+      (entonces «nombre (2)»). Además: **renombrar** una carpeta para que tenga el mismo nombre en los dos discos
+      (eligiendo cuál se queda) y **validar** una pareja de carpetas idénticas (marca de revisado en los dos discos).
+      Queda pendiente: una versión de consola (`catalog.py`) si hace falta, y copiar desde el PC.
+- [x] 2c. **Sync disks** en Archive catalog (2026-12-23): `catalog_sync.plan_sync` / `sync_disks`, `POST
+      /api/catalog/sync/plan|run`. Discos enteros: cada uno «da y recibe», «solo da» (pequeño o con mala salud) o no
+      participa; un disco de referencia da primero, así que las carpetas nuevas siguen su estructura. Cada contenido
+      se copia una vez, del primer disco que lo tiene; de dos versiones de una foto (mismo phash y fecha), la más
+      grande. No empieza si a algún destino no le cabe lo que le falta. `cobertura` ya no cuenta lo apartado.
+- [ ] 2d. Sincronizar de verdad hasta que `cobertura` diga «todas en los 3 discos» (catalogar el tercero, el Iomega
+      de 335 GB: no le cabe todo, de momento como «solo da»).
 - [ ] 3. Enlazar el flujo actual (`photos`) con `assets`: cada foto del PC pasa a ser un asset con una copia en el
       volumen «PC». Al reescanear, marcar las copias como `falta` en lugar de olvidar la foto.
 - [ ] 4. `backup.py` registra cada copia en `copies`, escribe el uuid del asset en el EXIF (`ImageUniqueID`) de las
-      copias reducidas, escribe `Rating=5` en las favoritas y verifica por hash. Copia del catálogo a los dos discos.
-- [ ] 5. Vista «se puede borrar»: fotos con al menos 2 copias verificadas en volúmenes de backup distintos.
+      copias reducidas, escribe `Rating=5` en las favoritas y verifica por hash. Copia a los discos conectados; los que
+      no lo estén quedan pendientes y se completan con **Sync disks**.
+- [ ] 5. Vista «se puede borrar»: fotos con copias verificadas en al menos 2 de los 3 discos de backup.
 - [x] 6a. Miniaturas en una caché central (`backend/catalog_cache/thumbs`, por sha256 del contenido), generadas en el
       mismo escaneo: la foto se descomprime una sola vez a escala reducida y de ahí salen la miniatura y el phash
       (unas 4 veces más rápido que antes: 65 fotos/s con 8 hilos).
 - [x] 6c. El escaneo reconoce archivos movidos de carpeta dentro del mismo disco (nombre + tamaño + fecha de
       modificación, y nada en la ruta antigua) y no los vuelve a leer.
 - [ ] 6b. Mapa y línea temporal sobre `assets`, con los filtros «en qué disco está» y «menos de 2 copias».
-- [ ] 7. `catalog.py verificar`: volver a leer un disco y comparar hashes (deterioro silencioso).
+- [x] 6d. Pantalla «Archive catalog» (`/archive`): cada disco carpeta a carpeta con espacio (barra = parte de la
+      carpeta madre), fotos, tamaño medio por foto y en cuántos discos de backup están sus fotos y vídeos.
+      Marca de revisado por carpeta (tabla `folder_reviews`, migración 0003): marca los archivos propios de la
+      carpeta y guarda cuántos eran y cuánto ocupaban; si cambian al reescanear, la marca pasa a «changed». Una
+      carpeta solo está revisada cuando lo están todas sus subcarpetas. Las marcas son por disco y ruta.
+- [x] 6e. Comparación carpeta a carpeta (pantalla «Compare» y resumen al final de `comparar`): por cada carpeta de un
+      disco, cuánto está en el otro, qué solo está en él, los vacíos/dañados (y si el otro tiene uno bueno), las copias
+      repetidas y su **carpeta pareja** en el otro disco (la más concreta con ≥ 80 % de su contenido), para emparejar
+      estructuras distintas. Lista de archivos por carpeta, con el tamaño de la otra versión cuando es la misma foto
+      recomprimida.
+- [x] 6f. Ver las fotos al comparar: miniaturas centrales en la lista de archivos y visor con las dos versiones lado a
+      lado (a tamaño completo si su disco está conectado). Detección de discos conectados por número de serie
+      (`connected_roots`), visible en las pestañas de discos. Aviso «name differs» cuando la carpeta pareja se llama
+      distinto.
+- [x] 6g. Reparar archivos vacíos o dañados desde el otro disco (`plan_repair` / `repair_folder`, botón **Repair**):
+      copia buena = mismo nombre en la carpeta pareja o misma ruta; en otro sitio, solo con el mismo tamaño. Lo roto se
+      aparta a `_dañados/`; si el disco ya tiene la foto entera en otra carpeta, solo se aparta. Opción de limpiar lo que
+      no tiene copia buena: vacíos borrados, dañados apartados. Hallazgo (2026-12-23): de los ~4.000 rotos de cada disco,
+      4.016 están rotos igual en los dos (se copiaron ya rotos): 2.276 en «iPhoneMinerva» y 1.260 en «movil archivos»;
+      solo se pueden recuperar de otra fuente (iCloud, copias del móvil).
+- [x] 6h. Vídeos al comparar (2026-12-23): miniatura de un fotograma (FFmpeg, segundo 1) en la caché central, hecha
+      en el escaneo o, para los ya catalogados, la primera vez que se pide con un disco que lo tenga conectado; en el
+      visor se reproducen desde su disco. Selector **Photos / Videos / Other files** en Compare para ver las diferencias
+      de un solo tipo (los de A se filtran; se buscan entre todos los de B); **Copy y Repair respetan el filtro** (la
+      carpeta de destino se sigue calculando con todos los archivos, así los vídeos van junto a sus fotos). La columna de problemas dice cuánto ocupan
+      los dañados y cuántos están vacíos (los 670 de «WhatsApp Images» de Seagate son archivos de 0 bytes).
+- [ ] 7. `catalog.py verificar`: volver a leer un disco y comparar hashes (deterioro silencioso). Una vez al año
+      por disco; importante con el SanDisk, que lee a 20–40 MB/s.
 - [ ] 8. Vídeos: fecha y GPS con ffprobe.
 
-Limpieza del archivo antiguo (después del paso 2, con los dos discos iguales):
+Limpieza del archivo antiguo (después del paso 2, con los tres discos completos):
 
 - [ ] 9. Marcas en `assets`: favorita y descartada (y motivo: duplicado, WhatsApp, ráfaga, manual). Como la foto
       se identifica por su contenido, una marca vale para todas sus copias en todos los discos.
@@ -164,10 +226,35 @@ Limpieza del archivo antiguo (después del paso 2, con los dos discos iguales):
       2. copias de WhatsApp o en baja resolución cuando existe el original (phash + fecha);
       3. ráfagas y fotos casi iguales, con la vista de duplicados sobre `assets`;
       4. favoritas por viajes o años, sin prisa (no bloquea nada).
-- [ ] 12. `catalog.py aplicar-descartes`: solo con los dos discos verificados como iguales; mueve las descartadas a
-      una papelera en cada disco (nunca borra), vuelve a comparar para confirmar que siguen idénticos y deja vaciar
-      la papelera para otro paso posterior.
-- [ ] 13. Catálogo (`photo_cleaner.db` + caché) copiado a los dos discos al final de cada sesión.
+- [ ] 12. `catalog.py aplicar-descartes`: solo con los discos completos según `cobertura`; mueve las descartadas a
+      una papelera en cada disco (nunca borra), vuelve a comprobar la cobertura y deja vaciar la papelera para otro
+      paso posterior. Un disco que no esté conectado aplica sus descartes la próxima vez.
+- [ ] 13. Catálogo (`photo_cleaner.db` + caché) copiado a los tres discos al final de cada sincronización.
+- [x] 14. Reducir vídeos (H.264 → H.265) eligiendo, vídeo a vídeo, entre el original y el reducido. **Hecho el
+      2026-12-23** (pantalla «Reduce videos», `utils/video_reduce.py`, tabla `video_reductions`, migración 0005): el
+      reducido se registra como variante `reducida` del mismo asset, así que comparaciones y cobertura lo tratan como el
+      mismo vídeo; Copy no copia un original con su reducido elegido. Pendiente: botón para vaciar
+      `_originales_reemplazados/` cuando el reducido esté en todos los discos (de momento, a mano), y la pasada sobre
+      los ~1.464 candidatos del archivo.
+      Medido el 2026-12-23 con ffprobe sobre los 2.898 vídeos (44 GB): 1.464 tienen una tasa de bits alta para su
+      resolución (1080p > 5 Mbps, 720p > 3, SD > 1,5) y ocupan 37 GB; reducidos, **unos 28 GB menos por disco** (~7 %
+      del archivo; ×3 discos). 193 vídeos de más de 50 MB dan 19 GB de eso. 1.424 de los 1.464 ya están en 2 discos.
+      Prueba real: VID_20230702_013008.mp4 (1080p, 20 Mbps, 120 MB) → x265 CRF 26: 12 MB en 167 s; **QuickSync**
+      (`hevc_qsv`, gráfica Intel del PC) `-global_quality 26`: 9 MB en 13 s (13 veces más rápido: el archivo entero en
+      unas 3–4 h). Se conservan fecha de grabación, GPS y orientación (`-map_metadata 0 -movflags use_metadata_tags`).
+      Hecho a mano con ese vídeo: el reducido en su sitio (con la fecha de modificación del original) y el original en
+      `_originales_reemplazados/` (nueva carpeta de apartados, que la comparación ignora).
+      Diseño propuesto:
+      1. Candidatos por carpeta (disco o proyecto del PC), ordenados por ahorro, con el total estimado.
+      2. Reducir en una carpeta de trabajo del PC (nunca en los discos) como tarea de fondo; comprobar duración,
+         que se decodifica entero y que conserva los metadatos.
+      3. Revisión: los dos vídeos lado a lado (miniatura, reproducción sincronizada, tamaños) → «me quedo el reducido» /
+         «el original» / «aceptar el resto».
+      4. Aplicar en **todos los discos conectados que tengan ese contenido**: original → `_originales_reemplazados/`,
+         reducido en su sitio; el catálogo guarda «el sha original fue sustituido por este» para que la comparación los
+         trate como el mismo vídeo y para aplicarlo después en los discos que no estaban conectados.
+      5. Vaciar `_originales_reemplazados/` a mano cuando el reducido esté en todos los discos.
+      6. Flujo del PC: el mismo paso para los vídeos de un proyecto antes de pasarlo a los backups.
 
 ## Ideas a más largo plazo (backlog del antiguo TODO.md)
 

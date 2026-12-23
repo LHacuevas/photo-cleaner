@@ -3,6 +3,9 @@ import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import Home from './pages/Home';
 import Gallery from './pages/Gallery';
 import Compare from './pages/Compare';
+import Archive from './pages/Archive';
+import ArchiveCompare from './pages/ArchiveCompare';
+import ArchiveVideos from './pages/ArchiveVideos';
 import ErrorBoundary from './components/ErrorBoundary';
 import KeyboardShortcuts from './components/KeyboardShortcuts';
 import { ToastProvider } from './components/Toast';
@@ -22,6 +25,9 @@ function App() {
               <Route path="/" element={<Home />} />
               <Route path="/gallery/:folderId" element={<Gallery />} />
               <Route path="/compare/:folderId" element={<Compare />} />
+              <Route path="/archive" element={<Archive />} />
+              <Route path="/archive/compare" element={<ArchiveCompare />} />
+              <Route path="/archive/videos" element={<ArchiveVideos />} />
               <Route
                 path="/map/:folderId"
                 element={(

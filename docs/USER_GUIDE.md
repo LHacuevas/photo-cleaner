@@ -354,6 +354,7 @@ Notas:
 - **El PC no se suspende mientras escanea**, aunque dejes de usarlo; la pantalla sí se puede apagar. Cerrar la tapa o pulsar el botón de encendido sí lo suspende, y el escaneo se queda parado hasta que vuelvas. Si aun así se suspende al apagarse la pantalla, añade `--pantalla-encendida`.
 - **Puedes reorganizar carpetas.** Si mueves carpetas dentro del mismo disco, el siguiente escaneo reconoce los archivos movidos (mismo nombre, tamaño y fecha de modificación, y ya no están en la ruta antigua) y no los vuelve a leer. Una copia sí se vuelve a leer, porque el original sigue donde estaba.
 - **Miniaturas en el PC.** De cada foto se guarda una miniatura de 300 px en `backend\catalog_cache\` (unos 2 GB por cada 100.000 fotos), para revisar el archivo con los discos desconectados. Para guardarlas en otro sitio, usa `PHOTO_CLEANER_CATALOG_CACHE` en `backend\.env`.
+- **Historial.** Cada `escanear`, `comparar` y `cobertura` queda apuntado (cuándo, qué discos, cuánto tardó, cómo acabó y sus números), también si lo interrumpes. Lo ves en `estado` (las 10 últimas; `--ultimas 30` para más) y en la pantalla **Archive catalog**, que además genera las órdenes con un botón para copiarlas.
 - **No uses el botón «Scan» de la aplicación con los discos de archivo.** Crea carpetas de trabajo dentro del disco y mueve los descartes, así que el disco dejaría de ser igual a su pareja.
 
 ```bat
@@ -368,13 +369,114 @@ REM si las fotos están en carpetas distintas de cada disco:
 
 `comparar` indica cuántos archivos hay en los dos discos y cuántos solo en uno, y deja un CSV para Excel con cada diferencia. Cuando puede, el CSV lo explica: «misma ruta pero contenido distinto», o «hay una versión de la misma foto» si se trata de la misma foto recomprimida.
 
+Al comparar dos discos enteros, `comparar` también dice **dónde** están las diferencias: a qué carpeta del otro disco corresponde cada carpeta principal (por ejemplo `Fotos  ->  Todas las fotos`) y las carpetas con más archivos que solo están en un disco, marcando las que faltan enteras en el otro (`<- no está en el otro disco`).
+
+**Para verlo mejor, la pantalla Compare** (en **Archive catalog**, botón **Compare disks**) muestra la comparación carpeta a carpeta:
+
+- Las carpetas son las del primer disco. Con el botón ⇆ se intercambian, para ver lo que tiene el otro.
+- **On …?**: barra verde (también está en el otro disco, en cualquier carpeta), roja (solo en este) y ámbar (vacíos, dañados o ilegibles).
+- **Its content on … is in**: la carpeta del otro disco que tiene su contenido, aunque se llame distinto. Es la carpeta más concreta que reúne al menos el 80 % de lo que el otro disco tiene de ella; el porcentaje aparece si no es el 100 %. «not on …» quiere decir que el otro disco no tiene nada de esa carpeta.
+- Las columnas **Size** y **Only here** dan también el tamaño (lo que solo está en este disco), y el botón **Copy** muestra una estimación de lo que se copiaría; la cifra exacta sale en el diálogo.
+- **Files** abre los archivos de esa carpeta **y de sus subcarpetas** que no están bien en el otro disco (cada uno dice en qué subcarpeta está), en miniaturas (**Photos**) o en lista (**List**), con la explicación de cada uno. Arriba se elige qué ver: **Only here** (lo que falta en el otro disco, lo primero), **Empty or damaged**, **Gone**, con cuántos son y cuánto ocupan. Si dice «hay una versión de la misma foto (más pequeña…)», el otro disco tiene la foto recomprimida: **el original bueno es el de este disco**.
+- **Al hacer clic en una foto se ven las dos versiones lado a lado**: la de este disco y la del otro (la misma o la otra versión), con su ruta y su tamaño. Las flechas ← → pasan a la siguiente; Esc cierra.
+- **Abrir en el Explorador** (icono de carpeta 📂): junto a cada carpeta de un disco y junto a su pareja en el otro, y en cada fila de **Archive catalog**, abre esa carpeta en el Explorador de Windows; en el visor de fotos, **Show in folder** abre la carpeta con la foto ya seleccionada. Solo con el disco conectado (si no, el icono sale apagado). Si la carpeta aún no existe en ese disco, abre la más cercana que sí exista.
+- **No hace falta conectar los discos para ver las fotos**: las miniaturas (300 px) están en el PC desde el escaneo. Si el disco está conectado, se ve la foto a tamaño completo (salvo formatos que el navegador no abre, como HEIC o RAW, que se quedan en miniatura).
+- **«name differs»** junto a una carpeta: en el otro disco su contenido está en una carpeta que se llama distinto (pasa el ratón por encima para ver el nombre).
+- **Discos conectados:** en **Archive catalog**, cada disco indica si está conectado ahora y con qué letra (se reconoce por su número de serie, aunque cambie de letra). Se actualiza solo cada 15 segundos; **Reload** lo comprueba al momento.
+
+### Completar, renombrar y validar desde Compare
+
+Esto **sí escribe en los discos de backup** (es lo único de la aplicación que lo hace), así que hay que tener conectados los discos que intervienen. Las reglas no cambian nunca: **no se sobrescribe ni se borra nada**; lo que estorba se aparta a una carpeta del mismo disco.
+
+- **Copy** (en las carpetas que tienen algo que el otro disco no tiene): copia lo que le falta al otro disco, o a varios (se eligen en el diálogo). Antes de copiar enseña qué va a hacer y adónde va cada archivo (**See where each file goes**).
+  - Los archivos van a la **carpeta pareja** del destino, donde ya está el resto de esa carpeta. Si el destino no tiene la carpeta, se crea **con el mismo nombre** en el sitio equivalente.
+  - Cada copia se escribe primero como temporal, se vuelve a leer y se compara su huella (sha256) con la del catálogo; solo si coincide recibe su nombre. Conserva la fecha del archivo. Queda apuntada en el catálogo al momento, así que no hace falta volver a escanear.
+  - Si el destino tiene **una versión recomprimida** (más pequeña) de la misma foto, el original ocupa su sitio y la pequeña se mueve a `_versiones_reducidas\` en ese disco, con la misma ruta. Si el destino tiene ahí un archivo **vacío o dañado**, se mueve a `_dañados\`. Cuando lo hayas comprobado, esas carpetas se pueden borrar a mano.
+  - Si en el destino ya hay **otro archivo distinto con el mismo nombre** (suele ser la misma foto editada o girada), no se copia: aparece como «míralos antes». Míralos con **Files** y, si quieres las dos, marca en el diálogo la casilla para copiarlas como «nombre (2)».
+  - No se copian los archivos vacíos, dañados o ilegibles del origen, ni dos veces la misma foto.
+  - **Stop after the current file** para la copia; lo copiado queda guardado y al volver a pulsar **Copy** sigue con lo que falta. Si el disco de destino no tiene sitio, no empieza.
+- **Repair** (en las carpetas con archivos vacíos o dañados): sustituye cada archivo roto por **la copia buena de otro disco** (se elige cuál en el diálogo). La copia buena es el archivo con el mismo nombre en la carpeta pareja, o en la misma ruta; en cualquier otro sitio del disco solo vale si además tiene exactamente el mismo tamaño (los nombres de cámara como `IMG_7624.JPG` se repiten de un año a otro). El archivo roto se aparta a `_dañados\` en su disco. Si la copia buena no llega bien, el roto vuelve a su sitio.
+  - Si la foto rota es una copia de más de una foto que **ese mismo disco tiene entera** en otra carpeta, no se copia nada: solo se aparta la rota.
+  - Los que **no tienen copia buena** en ningún sitio se quedan como están, salvo que marques **Clean those up**: entonces los **vacíos (0 bytes) se borran**, porque no hay nada que perder, y los **dañados se apartan** a `_dañados\` (una foto cortada puede conservar media imagen). Revisa `_dañados\` con el botón de carpeta y bórrala tú cuando quieras.
+  - Lo apartado en `_dañados\` y `_versiones_reducidas\` ya no cuenta en las comparaciones ni como problema.
+- **name differs → renombrar**: al hacer clic se elige qué nombre se queda y en qué disco se cambia. Solo cambia el nombre de la carpeta, no su sitio; el catálogo sigue a sus archivos sin volver a leerlos (y conserva sus marcas de revisado).
+- **Validate** aparece cuando la carpeta y su pareja tienen exactamente lo mismo (nada falta en ninguno de los dos y nada está dañado). Marca como revisadas las dos, con todo lo de dentro; queda **validated**. Si después cambia algo en una de ellas, la marca caduca como cualquier otra.
+- Cada copia y cada cambio de nombre queda en el historial de la pantalla **Archive catalog** (y en `catalog.py estado`).
+- Por defecto solo se ven las carpetas con diferencias, ordenadas de más a menos.
+- La primera comparación de un par de discos tarda unos segundos; después va al momento hasta que vuelves a escanear.
+
+### Reducir vídeos (pantalla «Reduce videos»)
+
+Los vídeos del móvil se graban con mucha tasa de bits: un vídeo de 47 s en 1080p ocupa 120 MB y, en H.265, unos 10 MB casi sin diferencia visible. Se abre con **Reduce videos** en Archive catalog, o con el chip **Reduce** de una carpeta en Compare cuando el filtro es **Videos**. Tres pasos:
+
+1. **Find heavy videos**: eliges disco (conectado) y carpeta; lee la cabecera de sus vídeos y lista los que pesan mucho para su resolución, con lo que ocuparían reducidos y en cuántos discos están. Se ordenan pulsando el título de cada columna (por defecto, lo que ahorra cada uno) y **Hide WhatsApp** oculta los vídeos de WhatsApp (ya vienen comprimidos y ganan poco; está marcado al empezar). Marcas los que quieras y **Reduce**: se hacen en el PC con la gráfica Intel (QuickSync; unas 3–4 veces más rápido que la duración del vídeo). **El disco solo se lee.** Se conservan la fecha de grabación, el GPS y la orientación, y se comprueba que el resultado dura lo mismo. Solo se ofrecen `.mp4`, `.mov`, `.m4v` y `.3gp` que no estén ya en H.265.
+2. **Choose**: el original y el reducido lado a lado, **sincronizados**: reproducir, pausar o mover la barra en uno hace lo mismo en el otro (el reducido va sin sonido para que no haya eco; se activa con su control de volumen). **Keep the reduced one** o **Keep the original**; **Reduced for all** acepta todos los que quedan. **Delete both** es para un vídeo que no quieres: el reducido se borra del PC y el original se mueve, en el paso 3, a `_papelera\` de cada disco que lo tenga (la vacías tú a mano); Copy ya no lo copia a ningún disco. Puedes cambiar de idea mientras no se haya puesto en ningún disco.
+3. **Put the reduced videos on the disks**: en **cada disco conectado que tenga el original**, el original se mueve a `_originales_reemplazados\` de ese disco (no se borra) y el reducido ocupa su sitio con el mismo nombre y fecha, comprobado tras copiarlo. Un disco que no estaba conectado lo recibe la próxima vez (la pantalla dice cuántos le faltan a cada disco).
+
+- El catálogo trata el reducido como **el mismo vídeo** que el original: Compare y la cobertura no los ven como diferencias. **Copy** no copia un original cuyo reducido ya has elegido (pon antes el reducido) y, una vez puesto, copia el reducido.
+- **El espacio se libera al borrar `_originales_reemplazados\` y `_papelera\`**, a mano, cuando el reducido esté en todos los discos (y estés seguro de lo que hay en la papelera). Las dos carpetas no cuentan en las comparaciones.
+- Lo mejor es reducir **antes de sincronizar** (cuando el vídeo solo está en un disco) o con **los dos discos conectados**, para que todos queden iguales de una vez.
+- Para un proyecto del PC: catalógalo (`catalog.py escanear` de esa carpeta, con rol `trabajo`) y redúcelo aquí antes de pasarlo a los backups.
+
 Presta especial atención a:
 
 - **Archivos que no se pueden leer.** Suelen ser el primer aviso de que un disco empieza a fallar.
 - **Archivos que han desaparecido** desde el escaneo anterior. El catálogo nunca los olvida: quedan marcados como «falta».
-- **Archivos vacíos (0 bytes) y fotos que no se abren.** Suelen ser copias que no se completaron. Cada escaneo los cuenta y deja la lista en `backend\informes\problemas_<disco>_<fecha>.csv`. Al comparar con otro disco, el CSV dice si allí hay una copia buena (en la misma ruta o con el mismo nombre) para recuperarla.
+- **Archivos vacíos (0 bytes) y fotos que no se abren.** Suelen ser copias que no se completaron. (Los `.nomedia` del móvil, que le dicen a Android que no enseñe esa carpeta en la galería, y los `.escheck.tmp` están vacíos a propósito: no cuentan como problema ni como diferencia, y no se copian.) Cada escaneo los cuenta y deja la lista en `backend\informes\problemas_<disco>_<fecha>.csv`. Al comparar con otro disco, el CSV dice si allí hay una copia buena (en la misma ruta o con el mismo nombre) para recuperarla.
 
 `estado --una-copia` guarda en un CSV las fotos que solo están en un disco.
+
+### Cobertura: en cuántos discos está cada foto
+
+Con tres discos de backup, comparar de dos en dos se queda corto. `cobertura` mira todos a la vez (por defecto, todos los catalogados menos el del PC) y cuenta las fotos y vídeos distintos que hay en los tres, en dos y en uno solo. También dice cuánto le falta a cada disco para tenerlo todo, que es lo que copiará **Sync disks** (ver más abajo).
+
+```bat
+..\.venv\Scripts\python.exe catalog.py cobertura
+REM solo algunos discos, o también los archivos que no son fotos ni vídeos:
+..\.venv\Scripts\python.exe catalog.py cobertura "WD 4TB azul" "Seagate 2TB" --todos
+```
+
+- **Las fotos que están en un solo disco son lo primero que hay que proteger.**
+- El CSV (`backend\informes\cobertura_<fecha>.csv`) tiene una fila por cada foto que no está en todos los discos, y una columna por disco con su ruta. Si la copia de un disco no se puede leer o ha desaparecido, la columna lo indica.
+- **Los archivos vacíos y las fotos que no se abren no cuentan como fotos:** copiarlas a otro disco solo extendería el daño. Van al final del CSV como «recuperar», con una pista de si otro disco tiene un archivo bueno con el mismo nombre.
+- **Si el escaneo de algún disco no ha terminado, `cobertura` te avisa:** lo que aún no se ha leído cuenta como que falta.
+- Lo apartado en `_versiones_reducidas\`, `_dañados\`, `_originales_reemplazados\` y `_papelera\` no cuenta.
+
+### Sincronizar los discos (botón «Sync disks»)
+
+Para que todos los discos de backup tengan lo mismo sin ir carpeta a carpeta. Está en **Archive catalog**, botón **Sync disks**. Hace lo mismo que **Copy** de Compare (mismas reglas: carpeta pareja, copia comprobada, nunca sobrescribe ni borra), pero con los discos enteros y todos a la vez.
+
+1. **Cataloga antes cada disco** con `catalog.py escanear` (un disco nuevo, entero; uno ya catalogado, vuelve a escanearlo si lo has tocado fuera de la aplicación). Si un disco tiene cosas que no son fotos (música, películas…), cataloga solo sus carpetas de fotos (`catalog.py escanear D:\Fotos`): lo que no está catalogado no se copia.
+2. **Elige qué hace cada disco:**
+   - **Gives and receives**: recibe lo que le falta y da lo que solo tiene él.
+   - **Only gives**: da lo que solo tiene él, pero no recibe nada. Para un disco demasiado pequeño o con mala salud (CrystalDiskInfo).
+   - **Left out**: no participa. El del PC y los desconectados empiezan así.
+   - **layout reference**: el disco cuya estructura de carpetas se sigue. Lo que se copia sale de él primero, así que las carpetas nuevas quedan como en él.
+3. **See what each disk lacks**: compara cada disco con los demás (unos segundos por pareja; con tres discos de 200.000 archivos, alrededor de un minuto) y enseña, para cada disco que recibe, cuántos archivos y cuánto ocupan, de qué disco viene cada uno, su espacio libre y adónde va cada archivo. **No hace falta tener los discos conectados para verlo**, pero sí para copiar.
+4. **Copy**: copia disco a disco. **Stop after the current file** la para; al volver a pulsar sigue con lo que falta.
+
+- **Cada foto se copia una sola vez**, del primer disco que la tiene (empezando por el de referencia).
+- **Si a un disco le faltan dos versiones de la misma foto** (el original en un disco y una recomprimida en otro), solo se copia la más grande.
+- **Si no cabe en un disco, no empieza** (en ninguno) y te dice cuánto falta. Pon ese disco en **Only gives** o haz sitio (por ejemplo, reduciendo vídeos).
+- Lo que no se copia se explica en cada disco: vacíos o dañados en el origen, vídeos con una reducción pendiente, nombres ocupados por otro archivo («míralos antes», como en Copy) o un archivo distinto con el mismo nombre que llega de otro disco (vuelve a sincronizar después).
+- Al acabar, `catalog.py cobertura` debería decir que todo está en todos los discos. Lo que quede suele ser lo que no se copia a propósito (vacíos, dañados, nombres repetidos): míralo en Compare.
+- Cada sincronización queda en el historial de **Archive catalog** y en `catalog.py estado`, con lo copiado a cada disco.
+
+### Pantalla «Archive catalog»: espacio y revisión carpeta a carpeta
+
+En la portada, el botón **Archive catalog** abre los discos catalogados carpeta a carpeta (se elige el disco arriba). No lee los discos, solo el catálogo: funciona con los discos desconectados. Después de escanear un disco con `catalog.py`, pulsa **Reload**.
+
+- **Resumen del disco:** espacio total, fotos y vídeos, tamaño medio por foto, cuántas carpetas has revisado y qué parte de las fotos y vídeos está en todos los discos de backup.
+- **Una fila por carpeta**, con todo lo que tiene dentro (subcarpetas incluidas):
+  - **Space:** la barra azul es la parte que ocupa dentro de su carpeta madre; así se ve de un vistazo dónde está el espacio.
+  - **Photos** y **Avg / photo:** el tamaño medio por foto delata las carpetas de WhatsApp o en baja resolución (medias de unos cientos de KB) frente a los originales de cámara o móvil (varios MB). Ordena por **Avg / photo** para verlas juntas.
+  - **Copies:** verde = en todos los discos de backup; ámbar = en algunos; rojo = en un solo disco. Pasa el ratón por encima para ver los números. Cuenta archivos (las copias repetidas dentro del mismo disco cuentan cada una).
+  - ⚠ La carpeta tiene archivos ilegibles, vacíos o dañados, o archivos que han desaparecido desde el escaneo anterior.
+- **Marca de revisado.** La casilla de cada carpeta marca **sus propios archivos** como revisados (cuando has comprobado que esa carpeta está como quieres y con las copias necesarias). **Una carpeta no cuenta como revisada hasta que lo están todas sus subcarpetas**; las carpetas que solo contienen subcarpetas no tienen casilla propia: el círculo se pone verde cuando todo lo de dentro está revisado. La columna **Reviewed** dice cuántas carpetas de dentro llevas (por ejemplo 5/43).
+- **Mark all** marca la carpeta y todo lo que hay dentro (pide confirmación); **Unmark all** lo quita.
+- **Si una carpeta cambia después de revisarla** (al volver a escanear aparecen, desaparecen o cambian archivos), la marca pasa a ⚠ **changed** y deja de contar: hay que mirarla otra vez y volver a marcarla.
+- **Only not reviewed** oculta lo que ya está revisado, para ver lo que queda.
+- Las marcas son de cada disco: revisar «Fotos/Roma» en un disco no marca la carpeta equivalente en otro (las rutas pueden ser distintas). Se guardan en el catálogo; en los discos no se escribe nada.
 
 ---
 

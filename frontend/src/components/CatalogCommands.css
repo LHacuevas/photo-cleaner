@@ -1,0 +1,227 @@
+.catalog-commands {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.catalog-commands h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.catalog-muted {
+  color: #888;
+}
+
+.catalog-warn {
+  color: #f59e0b;
+}
+
+.catalog-empty {
+  color: #aaa;
+}
+
+/* Disks table */
+.catalog-table-wrap {
+  overflow-x: auto;
+}
+
+.catalog-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.catalog-table th,
+.catalog-table td {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid #2a2a2a;
+  white-space: nowrap;
+}
+
+.catalog-table th {
+  color: #999;
+  font-weight: 500;
+}
+
+.catalog-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.catalog-disk-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 500;
+}
+
+/* Run history */
+.catalog-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.catalog-section-head h3 {
+  margin-bottom: 0;
+}
+
+.catalog-small {
+  font-size: 0.8rem;
+  margin-top: 0.15rem;
+}
+
+.catalog-table td.catalog-wrap {
+  white-space: normal;
+  min-width: 260px;
+}
+
+.catalog-runs td {
+  vertical-align: top;
+}
+
+.catalog-badge {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  border: 1px solid #444;
+}
+
+.catalog-badge.ok {
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.4);
+}
+
+.catalog-badge.warn {
+  color: #f59e0b;
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.catalog-badge.error {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.4);
+}
+
+.catalog-badge.muted {
+  color: #999;
+}
+
+/* Order tabs */
+.catalog-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.catalog-tab {
+  padding: 0.5rem 1rem;
+  border: 1px solid #444;
+  border-radius: 8px;
+  background: #2d2d2d;
+  color: #ddd;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.catalog-tab:hover {
+  border-color: #666;
+}
+
+.catalog-tab.active {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #fff;
+}
+
+.catalog-help {
+  color: #aaa;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  margin-bottom: 1rem;
+}
+
+/* Options */
+.catalog-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 0.75rem 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.catalog-form > label:not(.catalog-check) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: #bbb;
+}
+
+.catalog-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  color: #ddd;
+  cursor: pointer;
+}
+
+.catalog-form > .catalog-check,
+.catalog-fieldset {
+  grid-column: 1 / -1;
+}
+
+.catalog-fieldset {
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+}
+
+.catalog-fieldset legend {
+  padding: 0 0.35rem;
+  font-size: 0.85rem;
+  color: #bbb;
+}
+
+/* Generated command */
+.catalog-hint {
+  font-size: 0.85rem;
+  color: #999;
+  margin-bottom: 0.5rem;
+}
+
+.catalog-command {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  background: #0f0f0f;
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0.75rem 0.75rem 0.75rem 1rem;
+}
+
+.catalog-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #a5d6ff;
+  font-size: 0.9rem;
+}
+
+.catalog-copy {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.9rem;
+  flex-shrink: 0;
+}

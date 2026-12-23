@@ -1,0 +1,468 @@
+.archive-page {
+  /* Chart colors for the dark surface (dataviz reference palette) */
+  --space-fill: #3987e5;
+  --tone-good: #0ca30c;
+  --tone-warning: #fab219;
+  --tone-critical: #d03b3b;
+  --tone-none: #6b6b68;
+  --track: #2a2a28;
+  --muted: #8a8a86;
+
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: #0f0f0f;
+}
+
+.archive-title {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.archive-back {
+  padding: 0.5rem 0.75rem;
+}
+
+.archive-content {
+  padding: 1.5rem 2rem 3rem;
+  max-width: 1400px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.archive-empty {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.archive-muted {
+  color: var(--muted);
+}
+
+/* Disk tabs */
+.archive-disks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.archive-disk {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.6rem;
+  align-items: center;
+  text-align: left;
+  padding: 0.7rem 1rem;
+  background: #1a1a19;
+  border: 1px solid #333;
+  border-radius: 10px;
+  color: #ddd;
+  cursor: pointer;
+}
+
+.archive-disk:hover {
+  border-color: #555;
+}
+
+.archive-disk.active {
+  border-color: var(--space-fill);
+  background: #16202d;
+}
+
+.archive-disk svg {
+  grid-row: span 3;
+  color: var(--space-fill);
+}
+
+.archive-disk-name {
+  font-weight: 600;
+}
+
+.archive-disk-meta {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* Summary tiles */
+.archive-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.75rem;
+}
+
+.archive-tile {
+  background: #1a1a19;
+  border: 1px solid #2c2c2a;
+  border-radius: 10px;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.archive-tile-label {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.archive-tile-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.archive-tile-detail {
+  font-size: 0.8rem;
+  color: #aaa;
+}
+
+.review-progress {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--track);
+  overflow: hidden;
+  margin-top: 0.3rem;
+}
+
+.review-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--tone-good);
+}
+
+.archive-warning {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.7rem 1rem;
+  border-radius: 8px;
+  border: 1px solid #5a4410;
+  background: #2a2210;
+  color: #eee;
+  font-size: 0.9rem;
+}
+
+.archive-warning svg {
+  color: var(--tone-warning);
+  flex-shrink: 0;
+}
+
+/* Toolbar: legend and controls in one row */
+.archive-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.archive-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  font-size: 0.85rem;
+  color: #ccc;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.legend-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.archive-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.85rem;
+}
+
+.archive-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-right: 0.5rem;
+  cursor: pointer;
+}
+
+.archive-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid #3a3a38;
+  background: #1f1f1e;
+  color: #ddd;
+  font-size: 0.8rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.archive-chip:hover:not(:disabled) {
+  border-color: #666;
+}
+
+.archive-chip.active {
+  border-color: var(--space-fill);
+  color: #fff;
+}
+
+.archive-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Folder table */
+.archive-table {
+  border: 1px solid #2c2c2a;
+  border-radius: 10px;
+  overflow-x: auto;
+  background: #141413;
+}
+
+.archive-row {
+  display: grid;
+  grid-template-columns: minmax(260px, 2.2fr) minmax(200px, 1.6fr) 80px 95px minmax(120px, 1fr) 95px 115px;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.3rem 0.75rem;
+  min-width: 1050px;
+  border-bottom: 1px solid #222;
+  font-size: 0.88rem;
+}
+
+.archive-row:last-child {
+  border-bottom: none;
+}
+
+.archive-row:hover:not(.archive-head) {
+  background: #1c1c1b;
+}
+
+.archive-head {
+  position: sticky;
+  top: 0;
+  background: #1a1a19;
+  color: var(--muted);
+  font-size: 0.78rem;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.archive-row .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.archive-name {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.archive-expand {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: #aaa;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.archive-expand:hover {
+  background: #2a2a28;
+}
+
+.archive-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.archive-problem {
+  display: inline-flex;
+  color: var(--tone-warning);
+  flex-shrink: 0;
+}
+
+.review-toggle {
+  display: inline-flex;
+  padding: 2px;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+  color: #888;
+}
+
+.review-toggle:hover:not(:disabled) {
+  background: #2a2a28;
+  color: #ddd;
+}
+
+.review-toggle.review-ok {
+  color: var(--tone-good);
+}
+
+.review-toggle.review-changed {
+  color: var(--tone-warning);
+}
+
+.review-toggle:disabled {
+  cursor: wait;
+}
+
+.review-icon {
+  flex-shrink: 0;
+  margin: 2px;
+}
+
+.review-icon.reviewed {
+  color: var(--tone-good);
+}
+
+.review-icon.pending {
+  color: #666;
+}
+
+.archive-row.is-reviewed .archive-folder {
+  color: #b8e6b8;
+}
+
+/* Space bar: share of the parent folder */
+.archive-space {
+  display: grid;
+  grid-template-columns: 1fr 68px;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.space-track {
+  height: 10px;
+  background: var(--track);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.space-fill {
+  display: block;
+  height: 100%;
+  background: var(--space-fill);
+  border-radius: 0 4px 4px 0;
+}
+
+.space-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Copies: stacked bar, 2px surface gaps between segments */
+.copies-bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.copies-bar.large {
+  height: 14px;
+  margin-top: 0.3rem;
+}
+
+.copies-segment {
+  min-width: 3px;
+}
+
+.tone-good {
+  background: var(--tone-good);
+}
+
+.tone-warning {
+  background: var(--tone-warning);
+}
+
+.tone-critical {
+  background: var(--tone-critical);
+}
+
+.tone-none {
+  background: var(--tone-none);
+}
+
+.archive-reviewed {
+  font-variant-numeric: tabular-nums;
+  color: #ccc;
+}
+
+.reviewed-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--tone-good);
+}
+
+.changed-label {
+  color: var(--tone-warning);
+}
+
+.archive-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.archive-commands {
+  margin-top: 1rem;
+}
+
+.archive-disk-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.archive-disk-status .status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid #777;
+}
+
+.archive-disk-status.online {
+  color: #9fdc9f;
+}
+
+.archive-disk-status.online .status-dot {
+  background: var(--tone-good);
+  border-color: var(--tone-good);
+}
+
+.archive-row .archive-actions {
+  gap: 0.35rem;
+}

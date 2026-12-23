@@ -242,7 +242,8 @@ def get_photo(photo_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/file/{photo_id}")
-def get_photo_file(photo_id: int, thumb: bool = False, prefer_web: bool = False, db: Session = Depends(get_db)):
+def get_photo_file(photo_id: int, thumb: bool = False, prefer_web: bool = False,
+                   db: Session = Depends(get_db, scope="function")):  # closed before the file streams
     """Serve the actual photo file or thumbnail"""
     try:
         photo = db.query(Photo).filter(Photo.id == photo_id).first()

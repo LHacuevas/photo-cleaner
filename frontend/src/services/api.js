@@ -98,3 +98,54 @@ export function apiErrorMessage(error, fallback) {
 export const geoAPI = {
   searchPlaces: (query) => api.get('/geo/search', { params: { q: query } }),
 };
+
+// Archive catalog: the backup disks folder by folder, and the user's review marks
+export const catalogAPI = {
+  // refresh: look at the drives again now (otherwise the answer can be a few seconds old)
+  volumes: (refresh = false) => api.get('/catalog/volumes', { params: refresh ? { refresh } : {} }),
+  folders: (volume) => api.get('/catalog/folders', { params: { volume } }),
+  // kind: 'photo' | 'video' | 'other' to count only those files of A (undefined: all)
+  compare: (a, b, kind) => api.get('/catalog/compare', { params: { a, b, kind } }),
+  // Writing to the disks: preview, copy (a background task), rename a folder, validate a pair
+  // kind (here and in repair): only photos, videos or other files; undefined: all
+  copyPlan: (source, targets, path, conflicts = false, kind = undefined) =>
+    api.post('/catalog/copy/plan', { source, targets, path, conflicts, kind }),
+  copyRun: (source, targets, path, conflicts = false, kind = undefined) =>
+    api.post('/catalog/copy/run', { source, targets, path, conflicts, kind }),
+  cancelTask: (taskId) => api.post(`/photos/tasks/${taskId}/cancel`),
+  // Sync: each target gets what it lacks of the sources (the first source sets where new folders go)
+  syncPlan: (sources, targets, conflicts = false) => api.post('/catalog/sync/plan', { sources, targets, conflicts }),
+  syncRun: (sources, targets, conflicts = false) => api.post('/catalog/sync/run', { sources, targets, conflicts }),
+  // Repair the empty or damaged files of `disk` with the good copies `source` has
+  repairPlan: (disk, source, path, setAside = false, kind = undefined) =>
+    api.post('/catalog/repair/plan', { disk, source, path, set_aside: setAside, kind }),
+  repairRun: (disk, source, path, setAside = false, kind = undefined) =>
+    api.post('/catalog/repair/run', { disk, source, path, set_aside: setAside, kind }),
+  rename: (volume, path, name) => api.post('/catalog/folders/rename', { volume, path, name }),
+  validate: (a, b, path) => api.post('/catalog/compare/validate', { a, b, path }),
+  // Show a folder (or a file, selected) of a connected disk in Windows Explorer
+  open: (volume, path) => api.post('/catalog/open', { volume, path }),
+  // recursive: also the files of its subfolders
+  compareFiles: (a, b, path, everything = false, recursive = true, kind = undefined) =>
+    api.get('/catalog/compare/files', { params: { a, b, path, everything, recursive, kind } }),
+  review: (volume, path, reviewed = true, recursive = false) =>
+    api.post('/catalog/folders/review', { volume, path, reviewed, recursive }),
+  // Reducing videos: find the heavy ones, reduce them on the PC (a task), choose, put them on the disks (a task)
+  videoCandidates: (volume, path) => api.get('/catalog/videos/candidates', { params: { volume, path } }),
+  reduceVideos: (volume, path, shas) => api.post('/catalog/videos/reduce', { volume, path, shas }),
+  videosOverview: () => api.get('/catalog/videos/overview'),
+  decideVideo: (sha256, keep) => api.post('/catalog/videos/decide', { sha256, keep }),
+  acceptAllVideos: () => api.post('/catalog/videos/accept-all'),
+  applyVideos: () => api.post('/catalog/videos/apply'),
+  reencodeVideos: () => api.post('/catalog/videos/reencode'),
+};
+
+// Catalog pictures: the thumbnail is in the PC's central cache (works with the disks unplugged);
+// the original is read from its disk, so only while that disk is connected
+export const catalogImages = {
+  thumb: (sha256) => `${API_BASE_URL}/catalog/thumb/${sha256}`,
+  original: (volume, path) =>
+    `${API_BASE_URL}/catalog/original?${new URLSearchParams({ volume, path }).toString()}`,
+  // The reduced version (on the PC) of the video whose content is `sha256`
+  reducedVideo: (sha256) => `${API_BASE_URL}/catalog/videos/reduced/${sha256}`,
+};

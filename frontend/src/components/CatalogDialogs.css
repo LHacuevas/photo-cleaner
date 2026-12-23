@@ -1,0 +1,162 @@
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.75);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.dialog {
+  width: min(820px, 100%);
+  max-height: 100%;
+  background: #161615;
+  border: 1px solid #333;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-size: 0.9rem;
+}
+
+.dialog-small {
+  width: min(560px, 100%);
+}
+
+.dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.9rem 1.1rem;
+  border-bottom: 1px solid #2a2a28;
+}
+
+.dialog-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.05rem;
+}
+
+.dialog-body {
+  padding: 1rem 1.1rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.8rem 1.1rem;
+  border-top: 1px solid #2a2a28;
+}
+
+.dialog-disks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.dialog-disks > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.dialog-target {
+  margin: 0;
+}
+
+.dialog-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: #9fdc9f;
+  font-size: 0.82rem;
+}
+
+.dialog-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: #fab219;
+  font-size: 0.82rem;
+}
+
+.dialog-warn-text {
+  color: #f5c35a;
+}
+
+.dialog-plan {
+  border: 1px solid #2c2c2a;
+  border-radius: 8px;
+  padding: 0.7rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.dialog-plan ul {
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.dialog-plan .archive-chip {
+  align-self: flex-start;
+}
+
+.dialog-actions-list {
+  max-height: 220px;
+  overflow-y: auto;
+  font-size: 0.78rem;
+  background: #0f0f0e;
+  border-radius: 6px;
+  padding: 0.5rem;
+  word-break: break-all;
+}
+
+.dialog-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.dialog-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.dialog-option {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.6rem;
+  border: 1px solid #2c2c2a;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.dialog-field .input {
+  padding: 0.5rem 0.75rem;
+}
+
+.dialog-disks select.input {
+  padding: 0.3rem 0.6rem;
+  min-width: 180px;
+}

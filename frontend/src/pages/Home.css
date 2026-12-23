@@ -228,3 +228,10 @@
   cursor: pointer;
   user-select: none;
 }
+
+.header-stats {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  color: #999;
+}

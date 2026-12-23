@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Folder, FolderOpen, Image, Star, Trash2, Loader } from 'lucide-react';
+import { Folder, FolderOpen, HardDrive, Image, Star, Trash2, Loader } from 'lucide-react';
 import { apiErrorMessage, foldersAPI } from '../services/api';
 import { useToast } from '../components/Toast';
 import FolderBrowser from '../components/FolderBrowser';
@@ -74,6 +74,10 @@ function Home() {
         <h1>📸 Photo Cleaner</h1>
         <div className="header-stats">
           <span>{folders.length} projects</span>
+          <button type="button" className="btn btn-secondary" onClick={() => navigate('/archive')}>
+            <HardDrive size={18} />
+            Archive catalog
+          </button>
         </div>
       </div>
 

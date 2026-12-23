@@ -5,7 +5,7 @@ SQLite database for storing photo metadata, hashes, and relationships
 
 from sqlalchemy import (
     create_engine, event, inspect, BigInteger, Column, Integer, String, Float, DateTime, Boolean, ForeignKey,
-    UniqueConstraint,
+    Text, UniqueConstraint,
 )
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 from datetime import datetime, timezone
@@ -196,6 +196,69 @@ class Copy(Base):
 
     volume = relationship("Volume", back_populates="copies")
     asset = relationship("Asset", back_populates="copies")
+
+
+class FolderReview(Base):
+    """
+    The user checked a folder of a disk by hand. `files` and `bytes` are the folder's own
+    files (not its subfolders) at that moment: if they change, the review is out of date.
+    """
+    __tablename__ = "folder_reviews"
+    __table_args__ = (UniqueConstraint("volume_id", "rel_path"),)
+
+    id = Column(Integer, primary_key=True)
+    volume_id = Column(Integer, ForeignKey("volumes.id"), nullable=False)
+    rel_path = Column(String, nullable=False)  # folder relative to the volume root, "/" separators, "" = root
+    files = Column(Integer, nullable=False)
+    bytes = Column(BigInteger, nullable=False)
+    reviewed_at = Column(DateTime, default=utcnow)
+
+
+class CatalogRun(Base):
+    """
+    One run of catalog.py (escanear, comparar, cobertura) or of a copy or rename started from
+    the web (copiar, renombrar; volumes = [source, targets...]). Disk names are kept as text, as
+    they were at the time: the history must survive a renamed or forgotten disk.
+    """
+    __tablename__ = "catalog_runs"
+
+    id = Column(Integer, primary_key=True)
+    command = Column(String, nullable=False)  # escanear | comparar | cobertura (CLI) | copiar | renombrar (web)
+    started_at = Column(DateTime, nullable=False, index=True)
+    finished_at = Column(DateTime)  # None: still running, or its console was closed
+    outcome = Column(String, nullable=False)  # en curso | ok | con avisos | interrumpido | error
+    volumes = Column(Text)  # JSON list of disk names
+    target = Column(String)  # scanned path, or the folders compared
+    summary = Column(Text)  # JSON: the run's numbers
+    report = Column(String)  # CSV written, if any
+    error = Column(Text)
+
+
+class VideoReduction(Base):
+    """
+    A smaller (H.265) version of a catalogued video, made on the PC and offered to the user, who
+    keeps one of the two. Once accepted, the reduced file replaces the original on every disk
+    (the original goes to `_originales_reemplazados/`), registered as the 'reducida' variant of
+    the same asset: comparisons and coverage take both for the same video.
+    """
+    __tablename__ = "video_reductions"
+
+    id = Column(Integer, primary_key=True)
+    original_sha256 = Column(String, nullable=False, unique=True)
+    reduced_sha256 = Column(String, index=True)
+    status = Column(String, nullable=False, index=True)  # pending | accepted | rejected | not_worth | failed
+    volume = Column(String)  # where the original was read from (a disk name, as text)
+    rel_path = Column(String)
+    original_size = Column(BigInteger)
+    reduced_size = Column(BigInteger)
+    duration = Column(Float)
+    width = Column(Integer)
+    height = Column(Integer)
+    codec = Column(String)
+    encoder = Column(String)  # hevc_qsv | libx265
+    error = Column(Text)
+    created_at = Column(DateTime, default=utcnow)
+    decided_at = Column(DateTime)
 
 
 # Database setup

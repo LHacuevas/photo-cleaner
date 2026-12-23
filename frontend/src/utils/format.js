@@ -11,3 +11,8 @@ export function formatFileSize(bytes) {
   const value = bytes / (1024 ** exponent);
   return `${value.toFixed(value >= 10 || exponent === 0 ? 0 : 1)} ${units[exponent]}`;
 }
+
+// Same list as VIDEO_EXTENSIONS in backend/utils/catalog.py
+const VIDEO_EXTENSIONS = /\.(mp4|mov|m4v|avi|mkv|3gp|mts|m2ts|wmv|mpg|mpeg|webm)$/i;
+
+export const isVideoPath = (path) => VIDEO_EXTENSIONS.test(path || '');
