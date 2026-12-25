@@ -67,10 +67,12 @@ export const photosAPI = {
 // Similar photos API
 export const similarAPI = {
   analyze: (folderId) => api.post(`/similar/analyze/${folderId}`),
-  group: (folderId, threshold = 5) => 
-    api.post(`/similar/group/${folderId}`, null, { params: { threshold } }),
-  getGroups: (folderId, onlyUnreviewed = false) => 
-    api.get(`/similar/groups/${folderId}`, { params: { only_unreviewed: onlyUnreviewed } }),
+  // mode: 'similar' (nearly the same picture) or 'scene' (taken one right after another)
+  group: (folderId, mode) => 
+    api.post(`/similar/group/${folderId}`, null, { params: { mode } }),
+  // The groups still to review, with their photos (but not the size of their web versions: getGroup)
+  getPendingGroups: (folderId, mode) => 
+    api.get(`/similar/groups/${folderId}`, { params: { mode, only_unreviewed: true, include_photos: true } }),
   getGroup: (groupId) => api.get(`/similar/group/${groupId}`),
   selectBest: (groupId, photoId, deleteOthers = false) => 
     api.post(`/similar/group/${groupId}/select/${photoId}`, null, { params: { delete_others: deleteOthers } }),

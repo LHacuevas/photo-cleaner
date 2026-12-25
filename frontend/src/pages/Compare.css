@@ -55,6 +55,33 @@
   white-space: nowrap;
 }
 
+.compare-modes {
+  display: flex;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid #444;
+  border-radius: 6px;
+}
+
+.compare-modes button {
+  padding: 0.3rem 0.7rem;
+  background: transparent;
+  border: none;
+  color: #9ca3af;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.compare-modes button:hover {
+  color: white;
+}
+
+.compare-modes button.active {
+  background: #3b82f6;
+  color: white;
+}
+
 .compare-progress {
   flex: 1;
   min-width: 120px;

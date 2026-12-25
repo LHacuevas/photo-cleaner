@@ -9,7 +9,7 @@ Photo Cleaner indexa una carpeta de fotos, genera miniaturas y versiones web, de
 ## Características
 
 - 🚀 **Pensado para archivos grandes:** el escaneo registra los archivos al instante y analiza EXIF y hashes en segundo plano, en paralelo. La galería carga por páginas y el agrupado de similares procesa 50.000 fotos en ~1 s.
-- 🔍 **Duplicados y ráfagas:** agrupa por hash perceptual, teniendo en cuenta la orientación de la foto.
+- 🔍 **Duplicados y ráfagas:** agrupa por hash perceptual, teniendo en cuenta la orientación de la foto, o por la hora de captura para elegir la mejor de cada escena.
 - ⭐ **Favoritas:** se copian a `preferite/`.
 - 🗑️ **Borrado no destructivo:** el original y sus versiones se mueven a `cancellate/`, y se pueden deshacer.
 - 🔄 **Rotar y voltear sin pérdida:** en JPEG solo cambia la etiqueta EXIF de orientación; en PNG, BMP, TIFF, GIF y WebP sin pérdida se conservan los píxeles exactos.

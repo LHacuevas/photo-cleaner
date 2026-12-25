@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, Camera, Check, ChevronLeft, ChevronRight, FileImage, Loader, Monitor, SkipForward, Star, Trash2, Undo2, ZoomIn
 } from 'lucide-react';
@@ -161,13 +161,48 @@ function OriginalsNotice({ originals, copies, onlyCopiesSelected, deleteLabel })
   );
 }
 
+// What counts as a group in a project; each mode keeps its own reviewed groups
+const PROJECT_MODES = [
+  {
+    id: 'similar',
+    label: 'Casi iguales',
+    title: 'Copias y fotos casi idénticas',
+    emptyText: 'No quedan fotos casi iguales por revisar. En «Misma escena» están las hechas seguidas, aunque cambie la pose.',
+  },
+  {
+    id: 'scene',
+    label: 'Misma escena',
+    title: 'Fotos hechas seguidas (10 segundos o menos entre una y otra), aunque cambie la pose o el encuadre',
+    emptyText: 'No quedan fotos hechas seguidas por revisar. Las que no tienen hora de captura no salen aquí.',
+  },
+];
+
+function ModeSwitch({ modes, current, onChange }) {
+  return (
+    <div className="compare-modes" role="group" aria-label="Qué fotos agrupar">
+      {modes.map((mode) => (
+        <button
+          key={mode.id}
+          className={mode.id === current ? 'active' : ''}
+          aria-pressed={mode.id === current}
+          title={mode.title}
+          onClick={() => mode.id !== current && onChange(mode.id)}
+        >
+          {mode.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // Where the groups come from and what deleting does. A project folder: groups of similar photos
 // of the PC, deleting moves them to cancellate/. The archive review passes its own source.
 //   loadGroups(isCancelled, onProgress) -> groups [{ id, photos }]
 //   deletePhotos(photos) -> ids of the photos that could not be deleted (and the first error)
 //   markReviewed(group), onPageHide(photos, groupId): the group is done; the tab is closing
 //   imageSrc(photo, web), fallbackSrc(photo): the picture, and what to show if it cannot be shown
-export function projectSource(folderId) {
+//   loadPhotos(groupId): the photos of a group with the size of their web versions (webVersions only)
+export function projectSource(folderId, mode) {
   return {
     backPath: `/gallery/${folderId}`,
     webVersions: true,
@@ -176,23 +211,17 @@ export function projectSource(folderId) {
       delete: 'Borrar',
       deleted: 'Borradas',
       back: 'Volver a la galería',
-      emptyText: '¡Parece que todas las fotos de esta carpeta son únicas!',
+      emptyText: PROJECT_MODES.find((item) => item.id === mode).emptyText,
     },
     imageSrc: (photo, web) => photosAPI.getFile(photo.id, false, web, photo.phash),
     fallbackSrc: null,
 
     loadGroups: async (isCancelled, onProgress) => {
       const fetchPendingGroups = async () => {
-        const groupsResponse = await similarAPI.getGroups(folderId, true);
-        const detailResponses = await Promise.all(
-          (groupsResponse.data.groups || []).map((group) => similarAPI.getGroup(group.id))
-        );
+        const response = await similarAPI.getPendingGroups(folderId, mode);
         // Photos deleted from the gallery since grouping are no longer candidates
-        return detailResponses
-          .map((response) => ({
-            ...response.data,
-            photos: response.data.photos.filter((photo) => !photo.is_deleted)
-          }))
+        return response.data.groups
+          .map((group) => ({ ...group, photos: group.photos.filter((photo) => !photo.is_deleted) }))
           .filter((group) => group.photos.length > 1);
       };
 
@@ -225,10 +254,11 @@ export function projectSource(folderId) {
       if (isCancelled()) {
         return groups;
       }
-      await similarAPI.group(folderId);
+      await similarAPI.group(folderId, mode);
       groups = await fetchPendingGroups();
       return groups;
     },
+    loadPhotos: async (groupId) => (await similarAPI.getGroup(groupId)).data.photos,
 
     deletePhotos: async (photos) => {
       const results = await Promise.allSettled(photos.map((photo) => photosAPI.delete(photo.id)));
@@ -245,11 +275,22 @@ export function projectSource(folderId) {
 
 function Compare() {
   const { folderId } = useParams();
-  const source = useMemo(() => projectSource(folderId), [folderId]);
-  return <DuplicateReview source={source} />;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const mode = searchParams.get('mode') === 'scene' ? 'scene' : 'similar';
+  const source = useMemo(() => projectSource(folderId, mode), [folderId, mode]);
+  return (
+    <DuplicateReview
+      key={mode}
+      source={source}
+      modes={PROJECT_MODES}
+      mode={mode}
+      onModeChange={(next) => setSearchParams(next === 'similar' ? {} : { mode: next }, { replace: true })}
+    />
+  );
 }
 
-export function DuplicateReview({ source }) {
+// modes, mode, onModeChange: optional, to choose what counts as a group
+export function DuplicateReview({ source, modes = null, mode = null, onModeChange = null }) {
   const navigate = useNavigate();
   const toast = useToast();
   const { labels } = source;
@@ -530,6 +571,13 @@ export function DuplicateReview({ source }) {
     navigate(source.backPath);
   };
 
+  // The pending delete goes first: its photos must not be in the groups of the other mode
+  const changeMode = async (next) => {
+    await commitPending();
+    onModeChange(next);
+  };
+  const modeSwitch = modes && <ModeSwitch modes={modes} current={mode} onChange={changeMode} />;
+
   const isPhotoUsingWeb = (photo) => Boolean(photo.has_web && photoVersions[photo.id]);
 
   // The picture of a card (and of its loupe): the fallback once the picture could not be shown
@@ -579,6 +627,17 @@ export function DuplicateReview({ source }) {
       ...prev,
       [photo.id]: !prev[photo.id]
     }));
+
+    if (photo.web_size === undefined) {
+      const groupId = currentGroup.id;
+      source.loadPhotos(groupId)
+        .then((detailed) => setGroups((prev) => prev.map((group) => (
+          group.id === groupId
+            ? { ...group, photos: group.photos.map((item) => detailed.find(({ id }) => id === item.id) || item) }
+            : group
+        ))))
+        .catch((error) => console.error('Error al leer los datos de la versión web:', error));
+    }
   };
 
   // Past the last group the done screen shows, so a delete there can still be undone
@@ -767,6 +826,7 @@ export function DuplicateReview({ source }) {
     return (
       <div className="compare-empty">
         <h2>No hay fotos parecidas</h2>
+        {modeSwitch}
         <p>{labels.emptyText}</p>
         <button className="btn btn-primary" onClick={() => navigate(source.backPath)}>
           {labels.back}
@@ -787,6 +847,7 @@ export function DuplicateReview({ source }) {
         </button>
 
         <h2>{labels.title}</h2>
+        {modeSwitch}
 
         <div className="compare-progress">
           <ProgressBar current={Math.min(currentGroupIdx + 1, groups.length)} total={groups.length} />
@@ -848,7 +909,7 @@ export function DuplicateReview({ source }) {
           </div>
         ) : currentGroup && (
           <div className="compare-stats">
-            {currentPhotos.length} parecidas · <kbd>1</kbd>{lastKey > 1 && <>–<kbd>{lastKey}</kbd></>} elige la que se queda
+            {currentPhotos.length} {mode === 'scene' ? 'seguidas' : 'parecidas'} · <kbd>1</kbd>{lastKey > 1 && <>–<kbd>{lastKey}</kbd></>} elige la que se queda
           </div>
         )}
       </div>

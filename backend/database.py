@@ -114,7 +114,7 @@ class SimilarGroup(Base):
     
     # Group info
     similarity_score = Column(Float)  # Average similarity in group
-    group_type = Column(String)  # 'duplicate', 'burst', 'similar'
+    group_type = Column(String)  # 'duplicate', 'burst', 'similar'; 'scene': taken one after another
     
     # Status
     is_reviewed = Column(Boolean, default=False)

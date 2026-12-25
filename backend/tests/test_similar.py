@@ -3,11 +3,12 @@ Similar-photo grouping and review.
 """
 
 import random
+from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
 
-from api.similar import _average_distance, _find_groups
+from api.similar import _average_distance, _find_groups, _find_scenes
 from conftest import make_thumb, wait_for_task
 from database import Photo, SimilarGroup
 
@@ -126,3 +127,93 @@ def test_vectorized_grouping_matches_pairwise_reference(seed):
 def test_average_distance():
     hashes = np.array([0b0000, 0b0011, 0b1111], dtype=np.uint64)
     assert _average_distance(hashes) == pytest.approx((2 + 4 + 2) / 3)
+
+
+# --- Mode "scene": taken one right after another, however different they look ---
+
+NOON = datetime(2026, 7, 3, 12, 0, 0)
+
+
+def set_taken(db, ids, **seconds):
+    """Dates of the photos, in seconds after noon (None: no date)"""
+    for name, photo_id in ids.items():
+        offset = seconds.get(name.split(".")[0])
+        db.get(Photo, photo_id).date_taken = None if offset is None else NOON + timedelta(seconds=offset)
+    db.commit()
+
+
+def group_scenes(client, folder_id):
+    return client.post(f"/api/similar/group/{folder_id}", params={"mode": "scene"}).json()
+
+
+def pending(client, folder_id, mode):
+    return client.get(
+        f"/api/similar/groups/{folder_id}",
+        params={"only_unreviewed": True, "mode": mode, "include_photos": True},
+    ).json()["groups"]
+
+
+def test_find_scenes_splits_on_the_pause():
+    dates = [NOON + timedelta(seconds=s) for s in (0, 3, 5, 13, 144, 150, 156, 167, 300)]
+    # 13 s after the first is still the same scene: only the pause to the previous one counts
+    assert _find_scenes(dates, 10) == [[0, 1, 2, 3], [4, 5, 6]]
+    assert _find_scenes([], 10) == []
+
+
+def test_scene_groups_different_pictures_in_the_order_taken(client, db, scanned):
+    _, folder_id, ids = scanned
+    set_taken(db, ids, c=0, a=10, b=21, d=None)  # c looks nothing like a
+
+    assert group_scenes(client, folder_id)["groups_found"] == 1
+
+    [scene] = pending(client, folder_id, "scene")
+    assert scene["group_type"] == "scene"
+    assert [photo["filename"] for photo in scene["photos"]] == ["c.jpg", "a.jpg"]
+
+
+def test_scene_leaves_out_photos_dated_by_when_they_were_sent(client, db, scanned):
+    _, folder_id, ids = scanned
+    set_taken(db, ids, a=0, b=1, c=2)
+    db.get(Photo, ids["b.jpg"]).filename = "IMG-20260703-WA0001.jpg"
+    db.get(Photo, ids["b.jpg"]).filepath = "C:/x/IMG-20260703-WA0001.jpg"
+    db.commit()
+
+    group_scenes(client, folder_id)
+
+    [scene] = pending(client, folder_id, "scene")
+    assert scene["photo_ids"] == [ids["a.jpg"], ids["c.jpg"]]
+
+
+def test_each_mode_keeps_its_own_groups(client, db, scanned):
+    _, folder_id, ids = scanned
+    set_taken(db, ids, a=0, c=5)
+    group(client, folder_id)
+    group_scenes(client, folder_id)
+
+    [similar] = pending(client, folder_id, "similar")
+    assert set(similar["photo_ids"]) == {ids["a.jpg"], ids["b.jpg"], ids["d.png"]}
+    client.post(f"/api/similar/group/{similar['id']}/skip")
+
+    # Reviewed as nearly identical: still a candidate of its scene, also when grouped again
+    group_scenes(client, folder_id)
+    [scene] = pending(client, folder_id, "scene")
+    assert scene["photo_ids"] == [ids["a.jpg"], ids["c.jpg"]]
+    client.post(f"/api/similar/group/{scene['id']}/skip")
+    assert group_scenes(client, folder_id).get("groups_found", 0) == 0
+
+
+def test_photos_reviewed_together_are_not_shown_again_in_the_other_mode(client, db, scanned):
+    _, folder_id, ids = scanned
+    set_taken(db, ids, a=0, b=5, d=9)
+    group(client, folder_id)
+    group_scenes(client, folder_id)
+    [scene] = pending(client, folder_id, "scene")
+
+    client.post(f"/api/similar/group/{scene['id']}/skip")
+
+    assert pending(client, folder_id, "similar") == []
+
+
+def test_unknown_mode_is_rejected(client, scanned):
+    _, folder_id, _ = scanned
+    assert client.post(f"/api/similar/group/{folder_id}", params={"mode": "x"}).status_code == 422

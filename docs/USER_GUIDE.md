@@ -232,12 +232,19 @@ Los mensajes (resultados, errores) aparecen como avisos en la **esquina superior
 
 ## 4. Buscar duplicados
 
-Pulsa **Buscar duplicados** en la galería. Photo Cleaner busca fotos casi idénticas: copias exactas, la misma foto a otro tamaño o con otra compresión, y ráfagas muy parecidas. Usa una «huella» visual de cada foto, así que reconoce la misma foto aunque esté guardada con otra orientación.
+Pulsa **Buscar duplicados** en la galería. Arriba eliges qué fotos se agrupan:
+
+| Modo | Qué agrupa |
+| --- | --- |
+| **Casi iguales** | Copias exactas, la misma foto a otro tamaño o con otra compresión, y ráfagas casi idénticas. Usa una «huella» visual de cada foto, así que reconoce la misma foto aunque esté guardada con otra orientación |
+| **Misma escena** | Fotos hechas seguidas, con 10 segundos o menos entre una y la siguiente, aunque cambien la pose o el encuadre. Sirve para quedarte con la mejor de cada tanda |
+
+**Misma escena** solo mira la hora de captura: a veces junta fotos seguidas de cosas distintas (usa **Saltar grupo**), y deja fuera las que no tienen hora fiable, como las de WhatsApp sin EXIF, cuya fecha es la del envío. Suele dar muchos más grupos que **Casi iguales**, así que conviene empezar por este.
 
 ### Cómo funciona
 
 1. Si el análisis de la carpeta aún no ha terminado, verás **Buscando parecidos entre las fotos…** con un porcentaje. Espera a que termine.
-2. Las fotos se agrupan por parecido. Solo se muestran los grupos **sin revisar**.
+2. Las fotos se agrupan según el modo elegido. Solo se muestran los grupos **sin revisar**.
 3. Si no hay ninguno, verás **No hay fotos parecidas**.
 
 ### Revisar cada grupo
@@ -267,7 +274,7 @@ Después del último grupo aparece «¡Todos los grupos revisados!», con el bot
 
 ### Qué conviene saber
 
-- **«Saltar grupo» es definitivo:** las fotos de un grupo revisado (por borrado o por **Saltar grupo**) no se vuelven a proponer como duplicados. Si quieres dejar un grupo para más tarde, usa **Siguiente** o `→`.
+- **«Saltar grupo» es definitivo:** las fotos de un grupo revisado (por borrado o por **Saltar grupo**) no se vuelven a proponer en ese modo. En el otro modo pueden salir junto a fotos distintas, pero nunca un grupo que ya viste entero. Si quieres dejar un grupo para más tarde, usa **Siguiente** o `→`.
 - Los grupos que dejas sin revisar se guardan y se muestran la próxima vez, salvo que entre medias vuelvas a escanear y la carpeta tenga fotos nuevas o eliminadas: en ese caso los grupos pendientes se descartan y se recalculan con todas las fotos actuales. Los grupos ya revisados no se ven afectados.
 - Las teclas `1`–`9` solo llegan a las nueve primeras fotos del grupo. Para las demás, haz clic.
 
