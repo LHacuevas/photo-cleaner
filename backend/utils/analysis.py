@@ -12,6 +12,7 @@ from typing import Optional
 from sqlalchemy import func, update
 
 from database import SessionLocal, Photo
+from utils.filename_dates import date_from_filename
 from utils.image_processing import ImageProcessor
 from utils.photo_files import get_original_path
 from utils.task_queue import task_queue
@@ -26,11 +27,23 @@ _folder_tasks: dict[int, str] = {}
 _folder_tasks_lock = threading.Lock()
 
 
+def _date_from_name(path: Path):
+    try:
+        modified = path.stat().st_mtime
+    except OSError:
+        modified = None
+    return date_from_filename(path.name, modified)
+
+
 def _analyze_file(path: Path) -> dict:
     """Read everything that gets indexed from one image file (runs in worker threads)"""
+    exif = ImageProcessor.extract_exif(path)
+    if not exif.get("date_taken"):
+        # No EXIF date (WhatsApp removes it): the one in the file name, if any
+        exif = {**exif, "date_taken": _date_from_name(path)}
     return {
         "info": ImageProcessor.get_image_info(path),
-        "exif": ImageProcessor.extract_exif(path),
+        "exif": exif,
         "hashes": ImageProcessor.compute_hashes(path),
     }
 

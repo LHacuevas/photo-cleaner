@@ -464,6 +464,16 @@ def _run_numbers(run) -> str:
             ('set_aside', 'dañados apartados'), ('deleted', 'vacíos borrados'),
             ('failed', 'fallidos'), ('skipped', 'omitidos')) if s.get(key)]
         return ', '.join(parts)
+    if run.command == 'duplicados' and s:
+        return (f"{s.get('moved', 0)} copias repetidas a la papelera ({human_size(s.get('bytes', 0))})"
+                + (f", {s['favorites']} favoritas" if s.get('favorites') else '')
+                + (f", {s['failed']} fallidas" if s.get('failed') else ''))
+    if run.command == 'vaciar' and s:
+        return (f"{s.get('deleted', 0)} borrados ({human_size(s.get('bytes', 0))})"
+                + (f", {s['kept']} se quedan" if s.get('kept') else '')
+                + (f", {s['failed']} fallidos" if s.get('failed') else ''))
+    if run.command == 'olvidar' and s:
+        return f"{s.get('files', 0)} archivos borrados a mano olvidados ({human_size(s.get('bytes', 0))})"
     if run.command == 'renombrar' and s:
         # '->' and not an arrow: the console may not be able to print one
         return f"{s.get('from')} -> {s.get('to')}, {s.get('files_moved', 0)} archivos"

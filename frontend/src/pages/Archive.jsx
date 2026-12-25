@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, CheckCheck, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Copy, Film,
-  HardDrive, RefreshCw, Square, CheckSquare,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, BookImage, CheckCheck, CheckCircle2, ChevronDown, ChevronRight, CircleDashed,
+  Copy, Eraser, Film, HardDrive, LifeBuoy, RefreshCw, Square, CheckSquare, Star,
 } from 'lucide-react';
 import { apiErrorMessage, catalogAPI } from '../services/api';
 import { useToast } from '../components/Toast';
@@ -115,6 +115,40 @@ function ReviewControl({ node, busy, onReview }) {
   );
 }
 
+function media(node) {
+  return node.photos + node.videos;
+}
+
+function favoritesPending(node) {
+  return node.fav_reviewed < media(node);
+}
+
+// Favorites of the folder and how much of it has been looked at in search of them (on any disk)
+function FavoritesCell({ node, onOpen }) {
+  const total = media(node);
+  if (!total) {
+    return <span className="archive-muted">—</span>;
+  }
+  const share = Math.min(1, node.fav_reviewed / total);
+  return (
+    <button
+      type="button"
+      className="archive-favorites"
+      onClick={onOpen}
+      title={`${node.favorites.toLocaleString()} favorites · ${node.fav_reviewed.toLocaleString()} of `
+        + `${total.toLocaleString()} photos and videos looked at in search of favorites. Click to see the photos.`}
+    >
+      <Star size={13} className="favorite-inline" fill={node.favorites ? 'currentColor' : 'none'} />
+      <span className="num">{node.favorites.toLocaleString()}</span>
+      {share >= 1 ? (
+        <CheckCircle2 size={14} className="reviewed-label" aria-label="looked at" />
+      ) : (
+        <span className="fav-track"><span className="fav-fill" style={{ width: `${share * 100}%` }} /></span>
+      )}
+    </button>
+  );
+}
+
 function SummaryTile({ label, value, detail, children }) {
   return (
     <div className="archive-tile">
@@ -138,6 +172,7 @@ function Archive() {
   const [sort, setSort] = useState('size');
   const [onlyPending, setOnlyPending] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [onlyFavoritesPending, setOnlyFavoritesPending] = useState(false);
 
   const selected = searchParams.get('disk') || volumes[0]?.name || null;
 
@@ -213,7 +248,7 @@ function Archive() {
       }
       node.children
         .map((path) => nodes.get(path))
-        .filter((child) => !onlyPending || !child.reviewed)
+        .filter((child) => (!onlyPending || !child.reviewed) && (!onlyFavoritesPending || favoritesPending(child)))
         .sort(SORTS[sort].compare)
         .forEach((child) => visit(child, depth + 1));
     };
@@ -221,7 +256,29 @@ function Archive() {
       visit(root, 0);
     }
     return result;
-  }, [nodes, root, expanded, sort, onlyPending]);
+  }, [nodes, root, expanded, sort, onlyPending, onlyFavoritesPending]);
+
+  // A folder with photos of its own opens alone; one that only holds subfolders, with them
+  const openFolder = (node) => {
+    const params = new URLSearchParams({ volume: tree.volume, path: node.path });
+    if (!node.own_media) {
+      params.set('sub', '1');
+    }
+    navigate(`/archive/review?${params.toString()}`);
+  };
+
+  const lookForFavorites = async () => {
+    try {
+      const next = (await catalogAPI.nextPendingFolder(selected)).data.path;
+      if (next === null) {
+        toast.success(`Every folder of ${selected} has been looked at in search of favorites`);
+        return;
+      }
+      navigate(`/archive/review?${new URLSearchParams({ volume: selected, path: next }).toString()}`);
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Cannot find the next folder'));
+    }
+  };
 
   const toggle = (path) => {
     setExpanded((current) => {
@@ -293,11 +350,48 @@ function Archive() {
           <button
             type="button"
             className="btn btn-secondary"
+            onClick={lookForFavorites}
+            disabled={!selected}
+            title="Open the next folder of this disk whose photos you have not yet looked at in search of favorites"
+          >
+            <Star size={18} />
+            Look for favorites
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
             onClick={() => navigate(`/archive/videos${selected ? `?volume=${encodeURIComponent(selected)}` : ''}`)}
             title="Make heavy videos smaller (H.265), choosing video by video, and put them on every disk"
           >
             <Film size={18} />
             Reduce videos
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => navigate('/archive/favorites')}
+            title="Find favorites by date, place, camera or folder, and copy them to a folder of the PC for an album"
+          >
+            <BookImage size={18} />
+            Album
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => navigate(`/archive/cleanup${selected ? `?volume=${encodeURIComponent(selected)}` : ''}`)}
+            title="Identical copies inside a disk, and emptying the trash of each disk"
+          >
+            <Eraser size={18} />
+            Free space
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => navigate(`/archive/rescue${selected ? `?volume=${encodeURIComponent(selected)}` : ''}`)}
+            title="Save what is left of damaged photos that have no good copy"
+          >
+            <LifeBuoy size={18} />
+            Rescue
           </button>
           <button
             type="button"
@@ -397,6 +491,17 @@ function Archive() {
               >
                 <CopiesBar copies={root.copies} disks={disks} large />
               </SummaryTile>
+              <SummaryTile
+                label="Favorites"
+                value={root.favorites.toLocaleString()}
+                detail={media(root)
+                  ? `${Math.round((100 * root.fav_reviewed) / media(root))}% of the photos and videos looked at`
+                  : 'no photos'}
+              >
+                <div className="review-progress">
+                  <span style={{ width: `${media(root) ? (100 * root.fav_reviewed) / media(root) : 0}%` }} />
+                </div>
+              </SummaryTile>
             </div>
 
             {(root.problems > 0 || root.gone > 0) && (
@@ -429,6 +534,14 @@ function Archive() {
                   <input type="checkbox" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} />
                   Only not reviewed
                 </label>
+                <label className="archive-check" title="Only the folders with photos not yet looked at in search of favorites">
+                  <input
+                    type="checkbox"
+                    checked={onlyFavoritesPending}
+                    onChange={(e) => setOnlyFavoritesPending(e.target.checked)}
+                  />
+                  Favorites pending
+                </label>
                 <span className="archive-muted">Sort:</span>
                 {Object.entries(SORTS).map(([key, { label }]) => (
                   <button
@@ -455,6 +568,7 @@ function Archive() {
                 <span role="columnheader" className="num">Avg / photo</span>
                 <span role="columnheader">Copies</span>
                 <span role="columnheader">Reviewed</span>
+                <span role="columnheader" title="Favorites, and how much has been looked at in search of them">Favorites</span>
                 <span role="columnheader" />
               </div>
               {rows.map(({ node, depth }) => {
@@ -522,6 +636,7 @@ function Archive() {
                         </span>
                       )}
                     </span>
+                    <span><FavoritesCell node={node} onOpen={() => openFolder(node)} /></span>
                     <span className="archive-actions">
                       <OpenInExplorer
                         volume={tree.volume}

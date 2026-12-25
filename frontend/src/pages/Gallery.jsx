@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Bookmark,
   FileImage,
   FlipHorizontal2,
   Loader,
@@ -16,14 +17,17 @@ import {
 } from 'lucide-react';
 import { apiErrorMessage, foldersAPI, photosAPI } from '../services/api';
 import BatchActionBar from '../components/BatchActionBar';
+import { LoupeButton } from '../components/Loupe';
 import PhotoViewer from '../components/PhotoViewer';
 import ProgressBar from '../components/ProgressBar';
 import ThumbnailStrip from '../components/ThumbnailStrip';
 import Timeline from '../components/Timeline';
 import { useToast } from '../components/Toast';
 import useBackgroundTask from '../hooks/useBackgroundTask';
+import useLoupe from '../hooks/useLoupe';
 import useStripWindow from '../hooks/useStripWindow';
 import { NEARBY_RADII_KM, readPositionFilter, toQueryString } from '../utils/geo';
+import { readReviewPosition, saveReviewPosition } from '../utils/reviewPosition';
 import './Gallery.css';
 
 const PAGE_SIZE = 2000;
@@ -56,11 +60,21 @@ function Gallery() {
     sort: sortMode === 'date' ? 'date' : null
   });
   const focusId = Number(searchParams.get('photo')) || null;
+  // The folder + filter/sort a loaded list belongs to
+  const listKey = `${folderId}|${filterQuery}`;
+  // "Where I left off" is only kept for the whole folder, not for a filtered view
+  const tracksPosition = !positionFilter && !favoritesOnly;
 
   const [photos, setPhotos] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
-  // Filter/sort the loaded list belongs to: ?photo= must not be looked up in the previous list
-  const [listQuery, setListQuery] = useState(null);
+  // listKey of the list on screen (?photo= must not be looked up in the previous list),
+  // and of the last list loaded to the end
+  const [loadedKey, setLoadedKey] = useState(null);
+  const [completeKey, setCompleteKey] = useState(null);
+  // listKey whose starting photo was decided (resumed or not): the position is saved after that
+  const [resumedKey, setResumedKey] = useState(null);
+  const [resumeNotice, setResumeNotice] = useState(null);
+  const loupe = useLoupe();
   const [loading, setLoading] = useState(true);
   const [folderStats, setFolderStats] = useState(null);
   const [showWebVersion, setShowWebVersion] = useState(true);
@@ -108,6 +122,8 @@ function Gallery() {
   // reloads swap the list only once complete so the current position is kept.
   const loadPhotos = useCallback(async ({ progressive = false } = {}) => {
     const requestId = ++loadRequestRef.current;
+    const key = `${folderId}|${filterQuery}`;
+    setCompleteKey(null);
     removedDuringLoadRef.current = new Set();
     const withoutRemoved = (list) => list.filter((photo) => !removedDuringLoadRef.current.has(photo.id));
     try {
@@ -128,7 +144,7 @@ function Gallery() {
 
         if (progressive) {
           setPhotos(withoutRemoved(loaded));
-          setListQuery(filterQuery);
+          setLoadedKey(key);
           setLoading(false);
         }
         if (page.length === 0) {
@@ -143,7 +159,7 @@ function Gallery() {
         return;
       }
       setPhotos(loaded);
-      setListQuery(filterQuery);
+      setLoadedKey(key);
       const loadedIds = new Set(loaded.map((photo) => photo.id));
       setSelectedIds((prev) => new Set([...prev].filter((id) => loadedIds.has(id))));
     } catch (error) {
@@ -152,6 +168,7 @@ function Gallery() {
     } finally {
       if (requestId === loadRequestRef.current) {
         setLoading(false);
+        setCompleteKey(key); // also after an error: nothing more is coming
       }
     }
   }, [folderId, filterQuery, toast]);
@@ -181,14 +198,15 @@ function Gallery() {
   useEffect(() => {
     setCurrentIndex(0); // a different folder or filter is a different list
     setSelectedIds(new Set());
+    setResumeNotice(null);
     loadPhotos({ progressive: true });
     loadFolderStats();
   }, [loadPhotos, loadFolderStats]);
 
   // Jump to ?photo=ID once it has been loaded
   useEffect(() => {
-    const focusKey = `${filterQuery}|${focusId}`;
-    if (!focusId || appliedFocusRef.current === focusKey || listQuery !== filterQuery) {
+    const focusKey = `${listKey}|${focusId}`;
+    if (!focusId || appliedFocusRef.current === focusKey || loadedKey !== listKey) {
       return;
     }
     const index = photos.findIndex((photo) => photo.id === focusId);
@@ -196,7 +214,53 @@ function Gallery() {
       setCurrentIndex(index);
       appliedFocusRef.current = focusKey;
     }
-  }, [photos, focusId, filterQuery, listQuery]);
+  }, [photos, focusId, listKey, loadedKey]);
+
+  // Opening the whole folder again goes back to the photo where the last visit left off.
+  // ?photo= wins. If that photo is gone, the same position in the list is used.
+  useEffect(() => {
+    if (resumedKey === listKey || loadedKey !== listKey) {
+      return;
+    }
+    const saved = tracksPosition && !focusId ? readReviewPosition(folderId) : null;
+    if (!saved) {
+      setResumedKey(listKey);
+      return;
+    }
+    let index = photos.findIndex((photo) => photo.id === saved.id);
+    if (index < 0) {
+      if (completeKey !== listKey) {
+        return; // it may be in a page still loading
+      }
+      index = Math.min(saved.index, photos.length - 1);
+    }
+    // Same render as the jump: the position is not saved while still on the first photo
+    setResumedKey(listKey);
+    if (index > 0) {
+      setCurrentIndex(index);
+      setResumeNotice({ photoId: photos[index].id });
+    }
+  }, [photos, listKey, loadedKey, completeKey, resumedKey, tracksPosition, focusId, folderId]);
+
+  // Remember the photo on screen as "where I left off"
+  useEffect(() => {
+    if (!tracksPosition || resumedKey !== listKey || loadedKey !== listKey || !currentSummary) {
+      return;
+    }
+    saveReviewPosition(folderId, { id: currentSummary.id, index: viewIndex, total: photos.length });
+  }, [currentSummary, viewIndex, photos.length, tracksPosition, resumedKey, listKey, loadedKey, folderId]);
+
+  // The "resumed here" notice goes away once you move on
+  useEffect(() => {
+    if (resumeNotice && currentSummary && currentSummary.id !== resumeNotice.photoId) {
+      setResumeNotice(null);
+    }
+  }, [resumeNotice, currentSummary]);
+
+  const handleStartOver = () => {
+    setCurrentIndex(0);
+    setResumeNotice(null);
+  };
 
   useEffect(() => {
     if (!currentSummary?.id) {
@@ -506,7 +570,10 @@ function Gallery() {
     h: () => handleFlip('horizontal'),
     r: () => handleRotate(90),
     v: handleToggleImageVersion,
-    m: handleShowOnMap
+    m: handleShowOnMap,
+    l: loupe.toggle,
+    '+': () => loupe.changeZoom(1),
+    '-': () => loupe.changeZoom(-1)
   };
 
   useEffect(() => {
@@ -653,6 +720,8 @@ function Gallery() {
             <Star size={20} fill={currentPhoto.is_favorite ? 'currentColor' : 'none'} />
           </button>
 
+          <LoupeButton loupe={loupe} />
+
           <button
             className="btn btn-secondary"
             onClick={() => handleRotate(90)}
@@ -749,8 +818,25 @@ function Gallery() {
         </div>
       )}
 
+      {resumeNotice && (
+        <div className="gallery-filter-bar gallery-resume-bar">
+          <Bookmark size={16} />
+          <span>
+            Continuing where you left off: photo {viewIndex + 1} of {photos.length}
+          </span>
+          <button className="btn btn-secondary" onClick={handleStartOver} title="Go to the first photo (Home)">
+            Start from the first photo
+          </button>
+          <button className="btn btn-secondary" onClick={() => setResumeNotice(null)} title="Close">
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       <div className="gallery-content">
         <PhotoViewer
+          loupeZoom={loupe.zoom}
+          onLoupeWheel={loupe.changeZoom}
           photo={currentPhoto}
           src={mainPhotoSrc}
           isShowingWebVersion={isShowingWebVersion}

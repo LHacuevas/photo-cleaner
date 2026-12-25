@@ -8,9 +8,11 @@ import './CatalogDialogs.css';
 
 const BOTH = 'both';
 const GIVES = 'gives';
+const FAVORITES = 'favorites';
 const OUT = 'out';
 const ROLES = [
   [BOTH, 'Gives and receives'],
+  [FAVORITES, 'Gives, receives only favorites'],
   [GIVES, 'Only gives'],
   [OUT, 'Left out'],
 ];
@@ -34,7 +36,8 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
   const taking = volumes.filter((v) => roles[v.name] !== OUT).map((v) => v.name);
   const ref = taking.includes(reference) ? reference : taking[0];
   const sources = ref ? [ref, ...taking.filter((name) => name !== ref)] : [];
-  const targets = volumes.filter((v) => roles[v.name] === BOTH).map((v) => v.name);
+  const targets = volumes.filter((v) => [BOTH, FAVORITES].includes(roles[v.name])).map((v) => v.name);
+  const favoritesOnly = volumes.filter((v) => roles[v.name] === FAVORITES).map((v) => v.name);
   const disconnected = volumes.filter((v) => roles[v.name] !== OUT && !v.connected).map((v) => v.name);
   const ready = sources.length >= 2 && targets.length > 0;
 
@@ -48,7 +51,7 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
     setPlanning(true);
     setPlanError(null);
     try {
-      const response = await catalogAPI.syncPlan(sources, targets, conflicts);
+      const response = await catalogAPI.syncPlan(sources, targets, conflicts, favoritesOnly);
       setPlan(response.data);
     } catch (err) {
       setPlanError(apiErrorMessage(err, 'Cannot work out what each disk lacks'));
@@ -60,7 +63,7 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
   const start = async () => {
     setStartError(null);
     try {
-      const response = await catalogAPI.syncRun(sources, targets, conflicts);
+      const response = await catalogAPI.syncRun(sources, targets, conflicts, favoritesOnly);
       setTaskId(response.data.task_id);
     } catch (err) {
       setStartError(apiErrorMessage(err, 'Cannot start the sync'));
@@ -70,6 +73,7 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
   const finished = ['completed', 'failed', 'cancelled'].includes(status);
   const files = plan ? plan.plans.reduce((sum, p) => sum + p.files, 0) : 0;
   const bytes = plan ? plan.plans.reduce((sum, p) => sum + p.bytes, 0) : 0;
+  const hasChanges = Object.keys(plan?.changes || {}).length > 0;
   const tooBig = plan ? plan.plans.filter((p) => !fitsOn(p)).map((p) => p.target) : [];
   const close = () => {
     if (finished) {
@@ -124,6 +128,8 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
           </div>
           <p className="archive-muted">
             «Only gives»: a disk that is too small or in poor health passes on what only it has, and receives nothing.
+            «Receives only favorites»: a small disk gets the photos and videos marked as favorites, in the same folders
+            as on the others.
           </p>
 
           {plan && (conflicts || plan.plans.some((p) => p.conflicts > 0)) && (
@@ -140,6 +146,25 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
           )}
           {planError && <p className="dialog-warn-text">{planError}</p>}
           {planning && <p className="archive-muted">Comparing every disk with the others… (a few seconds per pair)</p>}
+          {plan && Object.keys(plan.changes || {}).length > 0 && (
+            <div className="dialog-plan">
+              <div className="dialog-plan-head"><strong>First, your decisions</strong> (minimized and discarded photos):</div>
+              <ul>
+                {Object.entries(plan.changes).map(([name, c]) => (
+                  <li key={name}>
+                    {name}: {[
+                      c.reduce ? `${c.reduce.toLocaleString()} replaced by their smaller version (saves ${formatFileSize(c.saves) || '0 B'})` : null,
+                      c.trash ? `${c.trash.toLocaleString()} moved to _papelera` : null,
+                    ].filter(Boolean).join(', ')}
+                  </li>
+                ))}
+              </ul>
+              <p className="archive-muted">
+                Done on every disk taking part, also where the folder is already complete. The originals go to
+                _originales_reemplazados; nothing is deleted. The counts below are worked out before this step.
+              </p>
+            </div>
+          )}
           {plan && plan.plans.map((p) => <PlanSummary key={p.target} plan={p} />)}
 
           {taskId && (
@@ -151,6 +176,13 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
             </div>
           )}
           {(error || startError) && <p className="dialog-warn-text">{error || startError}</p>}
+          {result?.applied && (result.applied.replaced > 0 || result.applied.trashed > 0) && (
+            <div className="dialog-result">
+              Your decisions: {result.applied.replaced.toLocaleString()} replaced by their smaller version,{' '}
+              {result.applied.trashed.toLocaleString()} moved to _papelera
+              {result.applied.error_count > 0 && <span className="dialog-warn-text"> ({result.applied.error_count} failed)</span>}
+            </div>
+          )}
           {result && <CopyOutcome result={result} again="sync again" />}
         </div>
 
@@ -178,10 +210,10 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={files === 0 || disconnected.length > 0 || tooBig.length > 0}
+              disabled={(files === 0 && !hasChanges) || disconnected.length > 0 || tooBig.length > 0}
               onClick={start}
             >
-              Copy {files.toLocaleString()} files ({formatFileSize(bytes) || '0 B'})
+              {hasChanges ? 'Apply your decisions and copy' : 'Copy'} {files.toLocaleString()} files ({formatFileSize(bytes) || '0 B'})
             </button>
           )}
         </div>

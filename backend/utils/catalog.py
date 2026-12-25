@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from config import CATALOG_CACHE_DIR
 from database import Asset, Copy, FolderReview, VideoReduction, Volume, utcnow
+from utils.filename_dates import date_from_filename
 from utils.image_processing import (HEIF_EXTENSIONS, RAW_EXTENSIONS, ImageProcessor, _fit_long_side, _to_8bit_rgb,
                                     open_image)
 
@@ -390,6 +391,11 @@ def analyze_file(entry: FileEntry) -> dict:
                             'problem': f'{type(e).__name__}: {e}'[:300]}
     elif data['kind'] == 'video':
         video_thumbnail(entry.path, data['sha256'])
+        data['meta'] = {}
+    meta = data.get('meta')
+    if meta is not None and not meta.get('date_taken'):
+        # No EXIF date (WhatsApp removes it; videos are not read): the one in the file name, if any
+        meta['date_taken'] = date_from_filename(entry.path.name, entry.mtime_ns / 1e9)
     return data
 
 
@@ -886,6 +892,7 @@ def coverage(db: Session, names: Optional[list] = None, kinds: Optional[tuple] =
     )
     if kinds:
         query = query.filter(Asset.kind.in_(kinds))
+    query = query.filter(Asset.discarded.is_(False))   # on its way to the trash: no disk should have it
 
     rank = {OK: 0, ERROR: 1, MISSING: 2}
     assets = {}       # asset id -> (kind, size, date, phash)
@@ -1159,6 +1166,32 @@ def _folder_contents(db: Session, volume: Volume) -> tuple[dict, list]:
     return folders, names
 
 
+def is_media_copy(rel_path: str, status: str, size: Optional[int], error: Optional[str]) -> bool:
+    """A readable photo or video of the disk (given its asset is one): what the folder counts as media"""
+    return status == OK and not is_marker(rel_path) and not is_aside(rel_path) and not _is_flagged_row(status, size, error)
+
+
+def favorite_contents(db: Session, volume: Volume) -> dict:
+    """
+    {folder: (favorites, looked at in search of favorites)} among the photos and videos each folder
+    holds directly. Not cached: the marks change at every click, and only marked contents are read.
+    """
+    rows = (
+        db.query(Copy.rel_path, Copy.status, Copy.size, Copy.error, Asset.favorite, Asset.favorites_reviewed_at)
+        .join(Asset, Copy.asset_id == Asset.id)
+        .filter(Copy.volume_id == volume.id, Copy.status == OK, Asset.kind.in_(MEDIA_KINDS),
+                or_(Asset.favorite.is_(True), Asset.favorites_reviewed_at.isnot(None)))
+    )
+    result = {}
+    for rel_path, status, size, error, favorite, reviewed_at in rows:
+        if not is_media_copy(rel_path, status, size, error):
+            continue
+        folder = rel_path.rpartition('/')[0]
+        favorites, reviewed = result.get(folder, (0, 0))
+        result[folder] = (favorites + bool(favorite), reviewed + (reviewed_at is not None))
+    return result
+
+
 REVIEW_NONE, REVIEW_PENDING, REVIEW_OK, REVIEW_CHANGED = 'none', 'pending', 'ok', 'changed'
 _SUMMED = ('files', 'bytes', 'photos', 'photo_bytes', 'videos', 'video_bytes', 'problems', 'gone')
 
@@ -1187,6 +1220,11 @@ class FolderNode:
     folders_to_review: int = 0      # folders with files of their own, this one included
     folders_reviewed: int = 0
     reviewed_bytes: int = 0
+    # Favorites (marks on the content, shared by every disk); photos + videos are the media
+    own_media: int = 0
+    own_fav_reviewed: int = 0       # its own photos and videos already looked at in search of favorites
+    favorites: int = 0              # itself and below
+    fav_reviewed: int = 0           # itself and below
 
 
 @dataclass
@@ -1227,6 +1265,11 @@ def folder_tree(db: Session, name: str) -> FolderTree:
         for attr in _SUMMED:
             setattr(node, attr, getattr(own, attr))
         node.copies = list(own.copies)
+        node.own_media = own.photos + own.videos
+    for path, (favorites, reviewed) in favorite_contents(db, volume).items():
+        node = node_for(path)
+        node.favorites, node.fav_reviewed = favorites, reviewed
+        node.own_fav_reviewed = reviewed
 
     reviews = {r.rel_path: r for r in db.query(FolderReview).filter(FolderReview.volume_id == volume.id)}
     for node in nodes.values():
@@ -1252,7 +1295,7 @@ def folder_tree(db: Session, name: str) -> FolderTree:
         if node.parent is None:
             continue
         parent = nodes[node.parent]
-        for attr in _SUMMED + ('folders_to_review', 'folders_reviewed', 'reviewed_bytes'):
+        for attr in _SUMMED + ('folders_to_review', 'folders_reviewed', 'reviewed_bytes', 'favorites', 'fav_reviewed'):
             setattr(parent, attr, getattr(parent, attr) + getattr(node, attr))
         parent.copies = [a + b for a, b in zip(parent.copies, node.copies)]
 

@@ -207,7 +207,8 @@ function formatDuration(seconds) {
 
 const ORDER_NAMES = {
   escanear: 'Scan', comparar: 'Compare', cobertura: 'Coverage', copiar: 'Copy', renombrar: 'Rename', reparar: 'Repair',
-  sincronizar: 'Sync',
+  sincronizar: 'Sync', reducir: 'Apply', duplicados: 'Duplicates', vaciar: 'Empty trash',
+  olvidar: 'Forget deleted',
 };
 const OUTCOMES = {
   ok: ['OK', 'ok'],
@@ -265,6 +266,21 @@ function runNumbers(run) {
       ...countList(s, [['replaced_versions', 'replaced a reduced version'], ['replaced_damaged', 'replaced a damaged file'],
         ['set_aside', 'damaged set aside'], ['deleted', 'empty deleted'], ['failed', 'failed'], ['skipped', 'skipped']]),
     ].join(', ');
+  }
+  if (run.command === 'duplicados' && s.moved != null) {
+    return [
+      `${s.moved.toLocaleString()} identical copies to the trash, ${humanSize(s.bytes ?? 0)}`,
+      ...countList(s, [['favorites', 'marked as favorites'], ['failed', 'failed']]),
+    ].join(', ');
+  }
+  if (run.command === 'vaciar' && s.deleted != null) {
+    return [
+      `${s.deleted.toLocaleString()} deleted for good, ${humanSize(s.bytes ?? 0)}`,
+      ...countList(s, [['kept', 'kept'], ['failed', 'failed']]),
+    ].join(', ');
+  }
+  if (run.command === 'olvidar' && s.files != null) {
+    return `${s.files.toLocaleString()} files deleted by hand forgotten, ${humanSize(s.bytes ?? 0)}`;
   }
   if (run.command === 'renombrar' && s.to != null) {
     return `${s.from} → ${s.to}, ${(s.files_moved ?? 0).toLocaleString()} files`;

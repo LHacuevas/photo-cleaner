@@ -219,23 +219,73 @@ Limpieza del archivo antiguo (después del paso 2, con los tres discos completos
 
 - [ ] 9. Marcas en `assets`: favorita y descartada (y motivo: duplicado, WhatsApp, ráfaga, manual). Como la foto
       se identifica por su contenido, una marca vale para todas sus copias en todos los discos.
-- [ ] 10. Vista «Archivo» en la galería sobre el catálogo en lugar de una carpeta: tira, línea temporal, mapa y
-      favoritas con las miniaturas centrales; la foto completa se abre del disco que esté conectado.
+      - [x] 9a. **Favoritas** (2026-12-23, migración 0006: `assets.favorite`, `favorite_at`,
+            `favorites_reviewed_at`; `utils/catalog_favorites.py`; pantalla `/archive/folder`). Se marcan en el visor
+            de una carpeta de un disco (estrella o tecla F) y valen en todos los discos. **Carpeta mirada en busca de
+            favoritas** (decisión del usuario: la marca va en las fotos, no en la ruta): cualquier carpeta de cualquier
+            disco dice qué parte está mirada; columna «Favorites» en Archive, filtro «Favorites pending», botones
+            «Look for favorites» y «Looked at: next folder».
+      - [x] 9b. **Álbum** (2026-12-23, `utils/catalog_album.py`, pantalla `/archive/favorites`, botón «Album»):
+            favoritas de todos los discos por fechas, cámara, tipo, texto de la carpeta y lugar (caja de Nominatim
+            sobre el GPS); se copian a una carpeta del PC desde un disco conectado (la copia más grande), comprobadas
+            por hash, con el nombre empezando por la fecha si se quiere. Nunca sobrescribe y no repite lo ya exportado.
+      - [x] 9c. **«Gives, receives only favorites»** en Sync disks (2026-12-23, `plan_sync(favorites_only=...)`): un
+            disco pequeño recibe solo las favoritas, en la misma estructura. El usuario lo quiere aunque hoy quepa
+            todo, por si el archivo crece.
+      Flujo de trabajo del usuario (2026-12-23): revisar una carpeta marcando favoritas y descartando duplicadas o
+      las que no gustan; al acabar, **minimizar**: las no favoritas se reducen y sustituyen a las grandes; después
+      eso (reducciones y borrados) se aplica en todos los discos, también donde la carpeta ya estaba completa.
+      - [x] 9d. **Descartar y minimizar** (2026-12-23, migración 0007: `assets.discarded`, `video_reductions.kind`;
+            `utils/photo_reduce.py`). Decisiones del usuario: lo descartado y los originales sustituidos se
+            **mueven** (`_papelera/`, `_originales_reemplazados/`), no se borran; reducción a **3000 px, calidad 85**
+            con EXIF. Las fotos minimizadas son filas `kind='photo'` de `video_reductions` ya aceptadas, así que
+            `apply_reductions` las aplica igual que los vídeos (ahora también mueve los descartes y admite una lista
+            de discos). **Sync disks aplica primero** las decisiones en los discos que participan. Copy/Sync no copian
+            lo descartado; `cobertura` no lo cuenta. Fotos casi iguales seguidas (phash ≤ 12 bits, ≤ 15 min) marcadas
+            con una línea de color en el visor.
+      - [x] 9e. **Vaciar la papelera** (2026-12-23, `utils/catalog_cleanup.py`, pantalla `/archive/cleanup`, botón
+            «Free space»): borra de `_papelera/` y `_originales_reemplazados/` de un disco conectado solo lo seguro:
+            una copia cuya gemela sigue en uso en ese disco; un descarte que ya no usa ningún disco; un original
+            sustituido que ya no usa ningún disco y cuya versión pequeña está en ≥ 2 discos. Lo desconocido se queda;
+            `_dañados/` nunca. Historial: orden `vaciar`.
+      - [x] 9f. **Copias idénticas dentro de un disco** (2026-12-23, misma pantalla): grupos de carpetas con los
+            mismos archivos (de más a menos espacio), carpeta que se queda propuesta (la que no se llama como copia y
+            tiene más archivos), las demás copias a `_papelera/` del disco, carpetas vacías quitadas; opción de marcar
+            como favoritas lo que sale de una carpeta «FotosConEstrella»/«Mejores». Historial: orden `duplicados`.
+            Medido: ~42 GB repetidos en el Iomega, ~105 GB en el ScanDisk y ~98 GB en el Seagate.
+      - [x] 9g. **Rescatar fotos dañadas sin copia buena** (2026-12-23, `utils/photo_rescue.py`, pantalla
+            `/archive/rescue`, botón «Rescue»; idea del usuario: «aunque se pierdan algunos píxeles»). La parte que aún
+            decodifica (de arriba abajo) más la vista previa del EXIF (160 × 120) ampliada para el resto; dónde empieza
+            el daño se mide comparando con la vista previa. Filas `kind='rescue'` de `video_reductions` (`codec` =
+            método, `duration` = parte nítida), pendientes hasta que el usuario elige; se aplican como una reducción
+            pero lo dañado va a `_dañados/`. Avisa de las que quizá tengan copia buena (mismo nombre y fecha, o carpeta
+            del mismo nombre): primero Repair. Probado con 120 dañadas reales del Iomega: 35 % nada, 34 % solo la vista
+            previa, 31 % con parte nítida; muchas vistas previas también están dañadas, por eso se elige a ojo.
+- [x] 10. Vista «Archivo» en la galería sobre el catálogo en lugar de una carpeta: tira, línea temporal, mapa y
+      favoritas con las miniaturas centrales; la foto completa se abre del disco que esté conectado. **Hecho el
+      2026-12-23** a petición del usuario («look for favorites tendría que ser como en un proyecto: el backup es de
+      antes del programa»): pantalla `/archive/review` (ArchiveReview.jsx) con los componentes de la galería
+      (PhotoViewer, ThumbnailStrip, Timeline, BatchActionBar, ahora con la URL de la imagen como parámetro), por
+      carpeta de un disco; F favorita, D descarta y pasa a la siguiente, Z deshace; «Look for favorites» y la columna
+      Favorites la abren. Las fotos parecidas (`similar` de `folder_files`) se revisan con la pantalla de Find
+      Duplicates, que pasa a ser `DuplicateReview` con una «fuente» (`projectSource` / `archiveSource`): descartar =
+      `assets.discarded`; endpoint `POST /catalog/discard/on-page-hide` para el descarte al cerrar la pestaña.
+      Sin mapa general del archivo (el minimapa del panel sí).
 - [ ] 11. Limpieza por rendimiento, de más a menos:
-      1. duplicados exactos (mismo sha256 en el mismo disco): quedarse con una copia, sin revisar;
+      1. duplicados exactos (mismo sha256 en el mismo disco): quedarse con una copia — **hecho en 9f** (por grupos
+         de carpetas, desde «Free space»);
       2. copias de WhatsApp o en baja resolución cuando existe el original (phash + fecha);
-      3. ráfagas y fotos casi iguales, con la vista de duplicados sobre `assets`;
+      3. ráfagas y fotos casi iguales, con la vista de duplicados sobre `assets` — **hecho en 10** (botón
+         «Similar» de la revisión foto a foto, por carpeta);
       4. favoritas por viajes o años, sin prisa (no bloquea nada).
-- [ ] 12. `catalog.py aplicar-descartes`: solo con los discos completos según `cobertura`; mueve las descartadas a
-      una papelera en cada disco (nunca borra), vuelve a comprobar la cobertura y deja vaciar la papelera para otro
-      paso posterior. Un disco que no esté conectado aplica sus descartes la próxima vez.
+- [x] 12. ~~`catalog.py aplicar-descartes`~~: cubierto desde la web por 9d (aplicar los cambios / Sync disks mueven
+      lo descartado a `_papelera/` de cada disco; un disco desconectado los aplica la próxima vez) y 9e (vaciarla).
 - [ ] 13. Catálogo (`photo_cleaner.db` + caché) copiado a los tres discos al final de cada sincronización.
 - [x] 14. Reducir vídeos (H.264 → H.265) eligiendo, vídeo a vídeo, entre el original y el reducido. **Hecho el
       2026-12-23** (pantalla «Reduce videos», `utils/video_reduce.py`, tabla `video_reductions`, migración 0005): el
       reducido se registra como variante `reducida` del mismo asset, así que comparaciones y cobertura lo tratan como el
-      mismo vídeo; Copy no copia un original con su reducido elegido. Pendiente: botón para vaciar
-      `_originales_reemplazados/` cuando el reducido esté en todos los discos (de momento, a mano), y la pasada sobre
-      los ~1.464 candidatos del archivo.
+      mismo vídeo; Copy no copia un original con su reducido elegido. Vaciar `_originales_reemplazados/`: hecho en
+      9e. Pendiente: la pasada sobre los ~1.464 candidatos del archivo.
       Medido el 2026-12-23 con ffprobe sobre los 2.898 vídeos (44 GB): 1.464 tienen una tasa de bits alta para su
       resolución (1080p > 5 Mbps, 720p > 3, SD > 1,5) y ocupan 37 GB; reducidos, **unos 28 GB menos por disco** (~7 %
       del archivo; ×3 discos). 193 vídeos de más de 50 MB dan 19 GB de eso. 1.424 de los 1.464 ya están en 2 discos.

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ChevronLeft, ChevronRight, Crosshair, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Crosshair, PlayCircle, Star } from 'lucide-react';
 import { photosAPI } from '../services/api';
 
 const FALLBACK_THUMB_WIDTH = 72;
@@ -7,9 +7,15 @@ const FALLBACK_THUMB_WIDTH = 72;
 const WHEEL_PAGE_DELTA = 60;
 const WHEEL_COOLDOWN_MS = 250;
 
+const projectThumb = (photo) => photosAPI.getFile(photo.id, Boolean(photo.has_thumb), false, photo.phash);
+
 // One page of thumbnails that fits the width. The arrows and the mouse wheel turn pages
 // without changing the current photo; click opens a photo, Ctrl/Cmd+click toggles selection.
-function ThumbnailStrip({ photos, currentIndex, selectedIds, stripWindow, onSelect, onToggleSelection }) {
+// `thumbSrc`: where a photo's thumbnail is (the archive review passes the catalog's). A photo with
+// `is_discarded` is shown dimmed, one with `is_video` with a play badge.
+function ThumbnailStrip({
+  photos, currentIndex, selectedIds, stripWindow, onSelect, onToggleSelection, thumbSrc = projectThumb
+}) {
   const thumbsRef = useRef(null);
   const wheelRef = useRef({ delta: 0, lastPage: 0 });
   const { start, pageSize, setPageSize, showPage, showCurrent, canGoBack, canGoForward, currentVisible } = stripWindow;
@@ -68,7 +74,8 @@ function ThumbnailStrip({ photos, currentIndex, selectedIds, stripWindow, onSele
           return (
             <div
               key={photo.id}
-              className={`thumbnail ${index === currentIndex ? 'active' : ''} ${isSelected ? 'selected' : ''}`}
+              className={`thumbnail ${index === currentIndex ? 'active' : ''} ${isSelected ? 'selected' : ''}`
+                + `${photo.is_discarded ? ' discarded' : ''}`}
               onClick={(event) => {
                 if (event.ctrlKey || event.metaKey) {
                   onToggleSelection(photo.id);
@@ -78,11 +85,8 @@ function ThumbnailStrip({ photos, currentIndex, selectedIds, stripWindow, onSele
               }}
               title={`${photo.filename}\n${isSelected ? 'Ctrl+Click to deselect' : 'Ctrl+Click to select'}`}
             >
-              <img
-                src={photosAPI.getFile(photo.id, Boolean(photo.has_thumb), false, photo.phash)}
-                alt={photo.filename}
-                loading="lazy"
-              />
+              <img src={thumbSrc(photo)} alt={photo.filename} loading="lazy" />
+              {photo.is_video && <PlayCircle className="video-badge" size={16} />}
               {photo.is_favorite && <Star className="fav-badge" size={16} />}
               {isSelected && <div className="selection-badge">OK</div>}
             </div>

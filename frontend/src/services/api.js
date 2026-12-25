@@ -114,8 +114,12 @@ export const catalogAPI = {
     api.post('/catalog/copy/run', { source, targets, path, conflicts, kind }),
   cancelTask: (taskId) => api.post(`/photos/tasks/${taskId}/cancel`),
   // Sync: each target gets what it lacks of the sources (the first source sets where new folders go)
-  syncPlan: (sources, targets, conflicts = false) => api.post('/catalog/sync/plan', { sources, targets, conflicts }),
-  syncRun: (sources, targets, conflicts = false) => api.post('/catalog/sync/run', { sources, targets, conflicts }),
+  syncPlan: (sources, targets, conflicts = false, favoritesOnly = []) => api.post('/catalog/sync/plan', {
+    sources, targets, conflicts, favorites_only: favoritesOnly,
+  }),
+  syncRun: (sources, targets, conflicts = false, favoritesOnly = []) => api.post('/catalog/sync/run', {
+    sources, targets, conflicts, favorites_only: favoritesOnly,
+  }),
   // Repair the empty or damaged files of `disk` with the good copies `source` has
   repairPlan: (disk, source, path, setAside = false, kind = undefined) =>
     api.post('/catalog/repair/plan', { disk, source, path, set_aside: setAside, kind }),
@@ -138,6 +142,44 @@ export const catalogAPI = {
   acceptAllVideos: () => api.post('/catalog/videos/accept-all'),
   applyVideos: () => api.post('/catalog/videos/apply'),
   reencodeVideos: () => api.post('/catalog/videos/reencode'),
+  // Favorites: marks on the content, so they hold on every disk
+  folderFiles: (volume, path, recursive = false) =>
+    api.get('/catalog/folder/files', { params: { volume, path, recursive } }),
+  nextPendingFolder: (volume, after = undefined) =>
+    api.get('/catalog/favorites/next-pending', { params: { volume, after } }),
+  setFavorites: (assetIds, favorite) => api.post('/catalog/favorites', { asset_ids: assetIds, favorite }),
+  reviewFavorites: (volume, path, reviewed, recursive = false) =>
+    api.post('/catalog/folders/favorites-reviewed', { volume, path, reviewed, recursive }),
+  // Discarding and minimizing: decided in the catalog, applied later on every disk
+  discard: (assetIds, discarded) => api.post('/catalog/discard', { asset_ids: assetIds, discarded }),
+  // Closing the tab cancels axios requests; a keepalive fetch without a body (no CORS preflight) still arrives
+  discardOnPageHide: (assetIds) => fetch(
+    `${API_BASE_URL}/catalog/discard/on-page-hide?${new URLSearchParams({ asset_ids: assetIds.join(',') })}`,
+    { method: 'POST', keepalive: true },
+  ),
+  minimizePreview: (volume, path, recursive = false) =>
+    api.post('/catalog/folder/minimize/preview', { volume, path, recursive }),
+  minimize: (volume, path, recursive = false) => api.post('/catalog/folder/minimize', { volume, path, recursive }),
+  unminimize: (volume, path, recursive = false) =>
+    api.post('/catalog/folder/unminimize', { volume, path, recursive }),
+  changes: () => api.get('/catalog/changes'),
+  applyChanges: () => api.post('/catalog/changes/apply'),
+  // Freeing space: identical copies inside a disk, and the trash
+  duplicates: (volume, path = '') => api.get('/catalog/duplicates', { params: { volume, path } }),
+  removeDuplicates: (volume, choices) => api.post('/catalog/duplicates/remove', { volume, choices }),
+  trash: () => api.get('/catalog/trash'),
+  emptyTrash: (volume) => api.post('/catalog/trash/empty', { volume }),
+  gone: (volume) => api.get('/catalog/gone', { params: { volume } }),
+  forgetGone: (volume, paths) => api.post('/catalog/gone/forget', { volume, paths }),
+  // Albums from the favorites
+  searchFavorites: (filters) => api.get('/catalog/favorites/search', { params: filters }),
+  exportAlbum: (assetIds, destination, byDate = true) => api.post('/catalog/album/export', {
+    asset_ids: assetIds, destination, by_date: byDate,
+  }),
+  // Rescuing damaged photos
+  rescue: (volume, path = '') => api.get('/catalog/rescue', { params: { volume, path, recursive: true } }),
+  rescueRun: (volume, path = '') => api.post('/catalog/rescue/run', { volume, path, recursive: true }),
+  rescueChoose: (shas, keep) => api.post('/catalog/rescue/choose', { shas, keep }),
 };
 
 // Catalog pictures: the thumbnail is in the PC's central cache (works with the disks unplugged);
@@ -148,4 +190,6 @@ export const catalogImages = {
     `${API_BASE_URL}/catalog/original?${new URLSearchParams({ volume, path }).toString()}`,
   // The reduced version (on the PC) of the video whose content is `sha256`
   reducedVideo: (sha256) => `${API_BASE_URL}/catalog/videos/reduced/${sha256}`,
+  // What was rescued (on the PC) of the damaged photo whose content is `sha256`
+  rescued: (sha256) => `${API_BASE_URL}/catalog/rescue/file/${sha256}`,
 };

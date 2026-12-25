@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Check, ChevronLeft, ChevronRight, FileImage, Loader, Monitor, SkipForward, Trash2, Undo2, ZoomIn
+  ArrowLeft, Check, ChevronLeft, ChevronRight, FileImage, Loader, Monitor, SkipForward, Star, Trash2, Undo2, ZoomIn
 } from 'lucide-react';
 import { apiErrorMessage, photosAPI, similarAPI } from '../services/api';
+import LoupeLens, {
+  clampLoupeZoomIndex, containedImageBox, DEFAULT_LOUPE_ZOOM_INDEX, LOUPE_ZOOM_LEVELS
+} from '../components/Loupe';
 import ProgressBar from '../components/ProgressBar';
 import { useToast } from '../components/Toast';
 import { formatFileSize } from '../utils/format';
@@ -50,28 +53,6 @@ function chooseGrid(aspectRatios, width, height) {
   return best;
 }
 
-// Loupe magnification, relative to the photo as shown on screen
-const ZOOM_LEVELS = [1.5, 2, 3, 4, 6, 8, 12];
-const DEFAULT_ZOOM_INDEX = 2;
-
-// Where the picture really is inside its <img> (object-fit: contain leaves bars around it),
-// relative to the element. Null while the image has not loaded.
-function containedImageBox(img) {
-  if (!img || !img.naturalWidth || !img.naturalHeight) {
-    return null;
-  }
-  const { width, height } = img.getBoundingClientRect();
-  const scale = Math.min(width / img.naturalWidth, height / img.naturalHeight);
-  const boxWidth = img.naturalWidth * scale;
-  const boxHeight = img.naturalHeight * scale;
-  return {
-    left: (width - boxWidth) / 2,
-    top: (height - boxHeight) / 2,
-    width: boxWidth,
-    height: boxHeight
-  };
-}
-
 // Copy of a card's picture, taken while it is still on screen and decoded: an <img> with the same
 // URL would show black for a moment while the browser decodes the full photo again. The canvas is
 // only shown, never read, so a cross-origin image is fine.
@@ -89,23 +70,6 @@ function snapshotImage(img) {
   } catch {
     return null;
   }
-}
-
-// The lens of one card: the same relative point (u, v) of every photo, so the loupe on all the
-// cards shows the same detail side by side
-function lensStyle(box, u, v, zoom, src) {
-  const size = Math.round(Math.max(120, Math.min(320, Math.min(box.width, box.height) * 0.6)));
-  const centerX = box.left + u * box.width;
-  const centerY = box.top + v * box.height;
-  return {
-    width: size,
-    height: size,
-    left: centerX - size / 2,
-    top: centerY - size / 2,
-    backgroundImage: `url("${src}")`,
-    backgroundSize: `${box.width * zoom}px ${box.height * zoom}px`,
-    backgroundPosition: `${size / 2 - u * box.width * zoom}px ${size / 2 - v * box.height * zoom}px`
-  };
 }
 
 const pixelCount = (photo) => (photo.width && photo.height ? photo.width * photo.height : 0);
@@ -160,12 +124,102 @@ function detectMessagingCopy(photo, resolution) {
   return null;
 }
 
+// Where the groups come from and what deleting does. A project folder: groups of similar photos
+// of the PC, deleting moves them to cancellate/. The archive review passes its own source.
+//   loadGroups(isCancelled, onProgress) -> groups [{ id, photos }]
+//   deletePhotos(photos) -> ids of the photos that could not be deleted (and the first error)
+//   markReviewed(group), onPageHide(photos, groupId): the group is done; the tab is closing
+//   imageSrc(photo, web), fallbackSrc(photo): the picture, and what to show if it cannot be shown
+export function projectSource(folderId) {
+  return {
+    backPath: `/gallery/${folderId}`,
+    webVersions: true,
+    labels: {
+      title: 'Find and Remove Duplicates',
+      delete: 'Delete',
+      deleted: 'Deleted',
+      back: 'Back to Gallery',
+      emptyText: 'All photos in this folder appear to be unique!',
+    },
+    imageSrc: (photo, web) => photosAPI.getFile(photo.id, false, web, photo.phash),
+    fallbackSrc: null,
+
+    loadGroups: async (isCancelled, onProgress) => {
+      const fetchPendingGroups = async () => {
+        const groupsResponse = await similarAPI.getGroups(folderId, true);
+        const detailResponses = await Promise.all(
+          (groupsResponse.data.groups || []).map((group) => similarAPI.getGroup(group.id))
+        );
+        // Photos deleted from the gallery since grouping are no longer candidates
+        return detailResponses
+          .map((response) => ({
+            ...response.data,
+            photos: response.data.photos.filter((photo) => !photo.is_deleted)
+          }))
+          .filter((group) => group.photos.length > 1);
+      };
+
+      // Grouping only sees photos with hashes, so wait for any pending analysis first
+      const waitForAnalysis = async () => {
+        const response = await similarAPI.analyze(folderId);
+        const { task_id: taskId } = response.data;
+        if (!taskId) {
+          return;
+        }
+
+        for (;;) {
+          const { data: task } = await photosAPI.getTaskStatus(taskId);
+          if (isCancelled()) {
+            return;
+          }
+          onProgress(task.progress);
+          if (['completed', 'failed', 'cancelled'].includes(task.status)) {
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+      };
+
+      let groups = await fetchPendingGroups();
+      if (isCancelled() || groups.length > 0) {
+        return groups;
+      }
+      await waitForAnalysis();
+      if (isCancelled()) {
+        return groups;
+      }
+      await similarAPI.group(folderId);
+      groups = await fetchPendingGroups();
+      return groups;
+    },
+
+    deletePhotos: async (photos) => {
+      const results = await Promise.allSettled(photos.map((photo) => photosAPI.delete(photo.id)));
+      const failed = photos.filter((_, index) => results[index].status === 'rejected').map((photo) => photo.id);
+      return { failedIds: failed, error: results.find((result) => result.status === 'rejected')?.reason };
+    },
+    markReviewed: (group) => similarAPI.skipGroup(group.id),
+    onPageHide: (photos, groupId) => {
+      photos.forEach((photo) => photosAPI.deleteOnPageHide(photo.id));
+      similarAPI.skipGroupOnPageHide(groupId);
+    },
+  };
+}
+
 function Compare() {
   const { folderId } = useParams();
+  const source = useMemo(() => projectSource(folderId), [folderId]);
+  return <DuplicateReview source={source} />;
+}
+
+export function DuplicateReview({ source }) {
   const navigate = useNavigate();
   const toast = useToast();
+  const { labels } = source;
 
   const [groups, setGroups] = useState([]);
+  // Photos whose picture could not be shown: their fallback is on screen
+  const [fallbackIds, setFallbackIds] = useState(() => new Set());
   // groups.length means "past the last group": the done screen
   const [currentGroupIdx, setCurrentGroupIdx] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -178,7 +232,7 @@ function Compare() {
   // Loupe: the pointer position as a fraction of the hovered photo (u, v) and the box of every
   // photo, measured on each move so the render does not touch the DOM
   const [loupeOn, setLoupeOn] = useState(false);
-  const [zoomIndex, setZoomIndex] = useState(DEFAULT_ZOOM_INDEX);
+  const [zoomIndex, setZoomIndex] = useState(DEFAULT_LOUPE_ZOOM_INDEX);
   const [loupe, setLoupe] = useState(null);
   const imageRefs = useRef(new Map());
 
@@ -222,57 +276,11 @@ function Compare() {
   // `isCancelled` stops a load whose page was left (or that StrictMode discarded): two loads
   // regrouping at once would each delete the other's groups
   const loadGroups = useCallback(async (isCancelled = () => false) => {
-    const fetchPendingGroups = async () => {
-      const groupsResponse = await similarAPI.getGroups(folderId, true);
-      const detailResponses = await Promise.all(
-        (groupsResponse.data.groups || []).map((group) => similarAPI.getGroup(group.id))
-      );
-      // Photos deleted from the gallery since grouping are no longer candidates
-      return detailResponses
-        .map((response) => ({
-          ...response.data,
-          photos: response.data.photos.filter((photo) => !photo.is_deleted)
-        }))
-        .filter((group) => group.photos.length > 1);
-    };
-
-    // Grouping only sees photos with hashes, so wait for any pending analysis first
-    const waitForAnalysis = async () => {
-      const response = await similarAPI.analyze(folderId);
-      const { task_id: taskId } = response.data;
-      if (!taskId) {
-        return;
-      }
-
-      for (;;) {
-        const { data: task } = await photosAPI.getTaskStatus(taskId);
-        if (isCancelled()) {
-          return;
-        }
-        setAnalysisProgress(task.progress);
-        if (['completed', 'failed', 'cancelled'].includes(task.status)) {
-          return;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-    };
-
     try {
       setLoading(true);
-      let nextGroups = await fetchPendingGroups();
+      const nextGroups = await source.loadGroups(isCancelled, setAnalysisProgress);
       if (isCancelled()) {
         return;
-      }
-      if (nextGroups.length === 0) {
-        await waitForAnalysis();
-        if (isCancelled()) {
-          return;
-        }
-        await similarAPI.group(folderId);
-        nextGroups = await fetchPendingGroups();
-        if (isCancelled()) {
-          return;
-        }
       }
       setGroups(nextGroups);
       setCurrentGroupIdx(0);
@@ -290,7 +298,7 @@ function Compare() {
         setAnalysisProgress(null);
       }
     }
-  }, [folderId, toast]);
+  }, [source, toast]);
 
   useEffect(() => {
     let cancelled = false;
@@ -310,8 +318,15 @@ function Compare() {
     pendingRef.current = null;
     setPending(null);
 
-    const results = await Promise.allSettled(action.photoIds.map((photoId) => photosAPI.delete(photoId)));
-    const failedIds = action.photoIds.filter((_, index) => results[index].status === 'rejected');
+    const deleted = action.groupPhotos.filter((photo) => action.photoIds.includes(photo.id));
+    let failedIds;
+    let firstError;
+    try {
+      ({ failedIds, error: firstError } = await source.deletePhotos(deleted));
+    } catch (error) {
+      failedIds = action.photoIds;
+      firstError = error;
+    }
 
     if (failedIds.length > 0) {
       // Put the photos that could not be moved back on screen; the group stays unreviewed
@@ -325,19 +340,18 @@ function Compare() {
           }
           : group
       )));
-      const firstError = results.find((result) => result.status === 'rejected').reason;
       console.error('Error deleting photos:', firstError);
-      toast.error(apiErrorMessage(firstError, `Could not delete ${failedIds.length} photo(s)`));
+      toast.error(apiErrorMessage(firstError, `Could not ${labels.delete.toLowerCase()} ${failedIds.length} photo(s)`));
       return;
     }
 
     try {
-      await similarAPI.skipGroup(action.groupId);
+      await source.markReviewed({ id: action.groupId, photos: action.groupPhotos });
     } catch (error) {
       console.error('Error marking group as reviewed:', error);
       toast.error(apiErrorMessage(error, 'Error marking group as reviewed'));
     }
-  }, [toast]);
+  }, [source, labels, toast]);
 
   const undoPending = () => {
     const action = pendingRef.current;
@@ -369,12 +383,11 @@ function Compare() {
       }
       clearTimeout(action.timer);
       pendingRef.current = null;
-      action.photoIds.forEach((photoId) => photosAPI.deleteOnPageHide(photoId));
-      similarAPI.skipGroupOnPageHide(action.groupId);
+      source.onPageHide(action.groupPhotos.filter((photo) => action.photoIds.includes(photo.id)), action.groupId);
     };
     window.addEventListener('pagehide', handlePageHide);
     return () => window.removeEventListener('pagehide', handlePageHide);
-  }, []);
+  }, [source]);
 
   // The grid needs the real size of the area to choose columns x rows
   const resizeObserverRef = useRef(null);
@@ -404,7 +417,7 @@ function Compare() {
       }
       event.preventDefault();
       const step = event.deltaY < 0 ? 1 : -1;
-      setZoomIndex((index) => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, index + step)));
+      setZoomIndex((index) => clampLoupeZoomIndex(index + step));
     };
     contentNode.addEventListener('wheel', handleWheel, { passive: false });
     return () => contentNode.removeEventListener('wheel', handleWheel);
@@ -416,7 +429,7 @@ function Compare() {
   };
 
   const changeZoom = (step) => {
-    setZoomIndex((index) => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, index + step)));
+    setZoomIndex((index) => clampLoupeZoomIndex(index + step));
   };
 
   const handleLoupeMove = (event, photoId) => {
@@ -467,10 +480,23 @@ function Compare() {
 
   const leavePage = async () => {
     await commitPending();
-    navigate(`/gallery/${folderId}`);
+    navigate(source.backPath);
   };
 
   const isPhotoUsingWeb = (photo) => Boolean(photo.has_web && photoVersions[photo.id]);
+
+  // The picture of a card (and of its loupe): the fallback once the picture could not be shown
+  const cardSrc = (photo) => (
+    source.fallbackSrc && fallbackIds.has(photo.id)
+      ? source.fallbackSrc(photo)
+      : source.imageSrc(photo, isPhotoUsingWeb(photo))
+  );
+
+  const handleImageError = (photo) => {
+    if (source.fallbackSrc && !fallbackIds.has(photo.id)) {
+      setFallbackIds((current) => new Set(current).add(photo.id));
+    }
+  };
 
   const getDisplayedDimensions = (photo) => ({
     width: isPhotoUsingWeb(photo) ? (photo.web_width || photo.width) : photo.width,
@@ -549,7 +575,7 @@ function Compare() {
           filename: photo.filename,
           snapshot: snapshotImage(img),
           aspect: box ? box.width / box.height : aspectRatio(photo),
-          src: photosAPI.getFile(photo.id, false, isPhotoUsingWeb(photo), photo.phash),
+          src: cardSrc(photo),
           from: rect && box
             ? { left: rect.left + box.left, top: rect.top + box.top, width: box.width, height: box.height }
             : null
@@ -592,7 +618,7 @@ function Compare() {
 
   const handleSkipGroup = async () => {
     try {
-      await similarAPI.skipGroup(currentGroup.id);
+      await source.markReviewed(currentGroup);
       moveToNextGroup();
     } catch (error) {
       console.error('Error skipping group:', error);
@@ -694,9 +720,9 @@ function Compare() {
     return (
       <div className="compare-empty">
         <h2>No Similar Photos Found</h2>
-        <p>All photos in this folder appear to be unique!</p>
-        <button className="btn btn-primary" onClick={() => navigate(`/gallery/${folderId}`)}>
-          Back to Gallery
+        <p>{labels.emptyText}</p>
+        <button className="btn btn-primary" onClick={() => navigate(source.backPath)}>
+          {labels.back}
         </button>
       </div>
     );
@@ -713,7 +739,7 @@ function Compare() {
           Back
         </button>
 
-        <h2>Find and Remove Duplicates</h2>
+        <h2>{labels.title}</h2>
 
         <div className="compare-progress">
           <ProgressBar current={Math.min(currentGroupIdx + 1, groups.length)} total={groups.length} />
@@ -765,7 +791,7 @@ function Compare() {
               )}
             </div>
             <div className="undo-actions">
-              <span>Deleted {pending.photos.map((photo) => photo.number).join(', ')}</span>
+              <span>{labels.deleted} {pending.photos.map((photo) => photo.number).join(', ')}</span>
               <button className="btn btn-secondary btn-compact" onClick={undoPending}>
                 <Undo2 size={16} />
                 Undo <kbd>Z</kbd>
@@ -785,7 +811,7 @@ function Compare() {
           <div className="compare-done">
             <h2>All groups reviewed!</h2>
             <button className="btn btn-primary" onClick={leavePage}>
-              Back to Gallery
+              {labels.back}
             </button>
           </div>
         ) : (
@@ -804,7 +830,7 @@ function Compare() {
               const isSelected = selectedPhotos.includes(photo.id);
               const resolution = describeResolution(photo, largestPixels, allSameSize);
               const messagingCopy = detectMessagingCopy(photo, resolution);
-              const imageSrc = photosAPI.getFile(photo.id, false, showingWeb, photo.phash);
+              const imageSrc = cardSrc(photo);
               const lensBox = loupeOn && loupe ? loupe.boxes[photo.id] : null;
 
               return (
@@ -821,17 +847,20 @@ function Compare() {
                       {isSelected ? <Check size={16} /> : index + 1}
                     </div>
 
-                    <button
-                      className={`card-version-btn ${showingWeb ? 'is-web' : ''}`}
-                      onClick={(event) => handleTogglePhotoVersion(event, photo)}
-                      disabled={!photo.has_web}
-                      title={photo.has_web ? 'Toggle Web/Original' : 'Web version not available'}
-                    >
-                      {showingWeb ? <Monitor size={14} /> : <FileImage size={14} />}
-                      {showingWeb ? 'Web' : 'Original'}
-                    </button>
+                    {source.webVersions && (
+                      <button
+                        className={`card-version-btn ${showingWeb ? 'is-web' : ''}`}
+                        onClick={(event) => handleTogglePhotoVersion(event, photo)}
+                        disabled={!photo.has_web}
+                        title={photo.has_web ? 'Toggle Web/Original' : 'Web version not available'}
+                      >
+                        {showingWeb ? <Monitor size={14} /> : <FileImage size={14} />}
+                        {showingWeb ? 'Web' : 'Original'}
+                      </button>
+                    )}
 
                     <img
+                      onError={() => handleImageError(photo)}
                       ref={(node) => {
                         if (node) {
                           imageRefs.current.set(photo.id, node);
@@ -845,12 +874,13 @@ function Compare() {
                     />
 
                     {lensBox && (
-                      <div
-                        className="loupe-lens"
-                        style={lensStyle(lensBox, loupe.u, loupe.v, ZOOM_LEVELS[zoomIndex], imageSrc)}
-                      >
-                        <span className="loupe-zoom">{ZOOM_LEVELS[zoomIndex]}×</span>
-                      </div>
+                      <LoupeLens
+                        box={lensBox}
+                        u={loupe.u}
+                        v={loupe.v}
+                        zoom={LOUPE_ZOOM_LEVELS[zoomIndex]}
+                        src={imageSrc}
+                      />
                     )}
 
                     <div className="card-badges">
@@ -860,6 +890,16 @@ function Compare() {
                       {messagingCopy && (
                         <span className="messaging-badge" title={messagingCopy.title}>
                           {messagingCopy.label}
+                        </span>
+                      )}
+                      {photo.is_favorite && (
+                        <span className="favorite-badge" title="Marked as favorite">
+                          <Star size={12} fill="currentColor" /> Favorite
+                        </span>
+                      )}
+                      {source.fallbackSrc && fallbackIds.has(photo.id) && (
+                        <span className="messaging-badge" title="The original cannot be shown here: this is its thumbnail">
+                          Thumbnail
                         </span>
                       )}
                     </div>
@@ -908,7 +948,7 @@ function Compare() {
           title="Magnify the same spot of every photo. Wheel or +/- to zoom"
         >
           <ZoomIn size={18} />
-          Loupe{loupeOn && ` ${ZOOM_LEVELS[zoomIndex]}×`} <kbd>L</kbd>
+          Loupe{loupeOn && ` ${LOUPE_ZOOM_LEVELS[zoomIndex]}×`} <kbd>L</kbd>
         </button>
 
         <button className="btn btn-info btn-compact" onClick={handleSkipGroup} disabled={!currentGroup}>
@@ -922,7 +962,7 @@ function Compare() {
           disabled={selectedInGroup.length === 0}
         >
           <Trash2 size={18} />
-          Delete selected ({selectedInGroup.length}) <kbd>Del</kbd>
+          {labels.delete} selected ({selectedInGroup.length}) <kbd>Del</kbd>
         </button>
 
         <button
@@ -931,7 +971,7 @@ function Compare() {
           disabled={selectedInGroup.length === 0}
         >
           <Trash2 size={18} />
-          Keep selected, delete others <kbd>0</kbd>
+          Keep selected, {labels.delete.toLowerCase()} others <kbd>0</kbd>
         </button>
 
         <button

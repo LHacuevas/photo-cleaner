@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from config import CATALOG_CACHE_DIR
 from database import Asset, Copy, VideoReduction, Volume, utcnow
-from utils.catalog import (ASIDE_ORIGINALS, ASIDE_TRASH, OK, CatalogError, connected_roots, find_volume, is_aside,
+from utils.catalog import (ASIDE_DAMAGED, ASIDE_ORIGINALS, ASIDE_TRASH, OK, CatalogError, connected_roots, find_volume, is_aside,
                            normalize_folder, sha256_file, thumb_path, video_thumbnail)
 from utils.catalog_runs import ERROR as RUN_ERROR
 from utils.catalog_runs import INTERRUPTED, WARNINGS, finish_run, start_run
@@ -405,7 +405,9 @@ def _to_trash(db: Session, row: VideoReduction) -> list:
 def overview(db: Session) -> dict:
     """What there is to review, to apply on each disk, and the originals set aside on each disk"""
     roots = connected_roots()
-    rows = db.query(VideoReduction).order_by(VideoReduction.original_size.desc()).all()
+    # Only videos: the photos minimized from a folder are applied with them, but reviewed elsewhere
+    rows = (db.query(VideoReduction).filter(VideoReduction.kind == 'video')
+            .order_by(VideoReduction.original_size.desc()).all())
     reduced = [row.reduced_sha256 for row in rows if row.reduced_sha256]
     applied = {sha for (sha,) in db.query(Copy.sha256).filter(Copy.sha256.in_(reduced))} if reduced else set()
     to_apply = {}
@@ -463,15 +465,41 @@ def _row_dict(row: VideoReduction, connected: set) -> dict:
     }
 
 
-def apply_reductions(db: Session, task=None) -> dict:
-    """Put every accepted reduced video in place of its original on the connected disks"""
-    if not _copy_lock.acquire(blocking=False):
-        raise CatalogError("Hay una copia en marcha: espera a que termine")
-    roots = connected_roots(refresh=True)
+def _discarded_in_use(db: Session) -> list:
+    """(copy, volume) of the contents the user discarded (from the folder viewer), still in use on a disk"""
+    return [(copy, volume) for copy, volume in
+            db.query(Copy, Volume).join(Volume, Copy.volume_id == Volume.id).join(Asset, Copy.asset_id == Asset.id)
+            .filter(Asset.discarded.is_(True))
+            if copy.status == OK and not is_aside(copy.rel_path)]
+
+
+def pending_work(db: Session, roots: dict, names: Optional[list] = None) -> list:
+    """
+    (reduction or None, copy, volume) still to do on the connected disks (only `names`, if given): reduced
+    videos and photos to put in place of their originals, and deleted or discarded contents to the trash
+    """
+    def wanted(volume: Volume) -> bool:
+        return volume.serial in roots and (names is None or volume.name in names)
+
+    discarded = {asset_id for (asset_id,) in db.query(Asset.id).filter(Asset.discarded.is_(True))}
     work = []
     for row in db.query(VideoReduction).filter(VideoReduction.status.in_((ACCEPTED, DISCARDED))):
         found = _originals_left(db, row) if row.status == ACCEPTED else _to_trash(db, row)
-        work += [(row, copy, volume) for copy, volume in found if volume.serial in roots]
+        # A discarded content goes to the trash, in whatever version, instead of being reduced
+        work += [(row, copy, volume) for copy, volume in found if wanted(volume) and copy.asset_id not in discarded]
+    work += [(None, copy, volume) for copy, volume in _discarded_in_use(db) if wanted(volume)]
+    return work
+
+
+def apply_reductions(db: Session, task=None, names: Optional[list] = None) -> dict:
+    """
+    On the connected disks (only `names`, if given): put every accepted reduced video or photo in place
+    of its original, and move what the user deleted or discarded to `_papelera/`
+    """
+    if not _copy_lock.acquire(blocking=False):
+        raise CatalogError("Hay una copia en marcha: espera a que termine")
+    roots = connected_roots(refresh=True)
+    work = pending_work(db, roots, names)
     run_id = start_run(db, 'reducir', sorted({volume.name for _, _, volume in work}), None)
     result = {'replaced': 0, 'saved_bytes': 0, 'trashed': 0, 'trashed_bytes': 0, 'errors': [], 'cancelled': False}
     try:
@@ -481,7 +509,7 @@ def apply_reductions(db: Session, task=None) -> dict:
                 break
             try:
                 root = Path(roots[volume.serial])
-                if row.status == DISCARDED:
+                if row is None or row.status == DISCARDED:
                     _check_unchanged(copy, root)
                     _move_aside(db, volume.id, root, copy.rel_path, f"{ASIDE_TRASH}/{copy.rel_path}")
                     result['trashed'] += 1
@@ -520,14 +548,16 @@ def _check_unchanged(copy: Copy, root: Path) -> Path:
 def _replace(db: Session, row: VideoReduction, copy: Copy, volume: Volume, root: Path):
     reduced = work_file(row)
     if not reduced.exists():
-        raise CopyError("la versión reducida ya no está en el PC: vuelve a reducir el vídeo")
+        raise CopyError("la versión nueva ya no está en el PC: vuelve a hacerla")
     rel_path = copy.rel_path
     path = _check_unchanged(copy, root)
     if row.reduced_size + FREE_SPACE_MARGIN > shutil.disk_usage(root).free:
         raise CopyError(f"no queda espacio libre en «{volume.name}»")
     stat = path.stat()
     asset_id = copy.asset_id
-    moved_to = _move_aside(db, volume.id, root, rel_path, f"{ASIDE_ORIGINALS}/{rel_path}")
+    # A damaged photo replaced by what could be rescued of it is kept with the other damaged files
+    aside = ASIDE_DAMAGED if row.kind == 'rescue' else ASIDE_ORIGINALS
+    moved_to = _move_aside(db, volume.id, root, rel_path, f"{aside}/{rel_path}")
     try:
         _copy_verified(reduced, path, row.reduced_sha256)
     except (CopyError, OSError):

@@ -17,8 +17,20 @@
 
 .archive-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1rem;
+  gap: 0.6rem 1rem;
+}
+
+/* The page name stays on one line; the buttons beside it wrap from the right */
+.header > .archive-title:first-child {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.header > .archive-title + .archive-title {
+  justify-content: flex-end;
+  margin-left: 1rem;
 }
 
 .archive-back {
@@ -239,11 +251,11 @@
 
 .archive-row {
   display: grid;
-  grid-template-columns: minmax(260px, 2.2fr) minmax(200px, 1.6fr) 80px 95px minmax(120px, 1fr) 95px 115px;
+  grid-template-columns: minmax(260px, 2.2fr) minmax(200px, 1.6fr) 80px 95px minmax(120px, 1fr) 95px 130px 115px;
   gap: 0.75rem;
   align-items: center;
   padding: 0.3rem 0.75rem;
-  min-width: 1050px;
+  min-width: 1190px;
   border-bottom: 1px solid #222;
   font-size: 0.88rem;
 }
@@ -465,4 +477,40 @@
 
 .archive-row .archive-actions {
   gap: 0.35rem;
+}
+
+/* Favorites column of the folder table */
+.archive-favorites {
+  justify-self: start;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.15rem 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.archive-favorites:hover {
+  border-color: #444;
+}
+
+.fav-track {
+  flex: 1;
+  height: 6px;
+  min-width: 30px;
+  border-radius: 3px;
+  background: #2a2a28;
+  overflow: hidden;
+}
+
+.fav-fill {
+  display: block;
+  height: 100%;
+  background: #b8901c;
 }

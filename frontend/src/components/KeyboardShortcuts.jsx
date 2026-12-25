@@ -83,6 +83,14 @@ function KeyboardShortcuts() {
                 <span>Show photo on the map</span>
               </div>
               <div className="shortcut-item">
+                <kbd>L</kbd>
+                <span>Loupe: magnify the spot under the pointer</span>
+              </div>
+              <div className="shortcut-item">
+                <kbd>+ / −</kbd>
+                <span>Loupe zoom (or mouse wheel)</span>
+              </div>
+              <div className="shortcut-item">
                 <kbd>Ctrl+Click</kbd>
                 <span>Select thumbnails for batch actions</span>
               </div>

@@ -153,13 +153,23 @@ Cada foto ocupa el mismo ancho en la barra, así que los periodos con muchas fot
 
 Si la foto tiene versión web, la galería muestra **la versión web por defecto**, porque carga mucho más rápido. Pulsa `V` o el botón **Web** / **Original** para ver el original.
 
+**Lupa.** El botón de la lupa (o `L`) la activa: al pasar el ratón por la foto aparece una lente que amplía ese punto, para ver de un vistazo si está enfocada, movida o con los ojos cerrados. Con la lupa activada, la rueda del ratón (o `+`/`-`) cambia el aumento de la lente (de 1,5× a 12×) en lugar de hacer zoom. La lupa se queda activada, con su aumento, para la próxima vez. El aumento se cuenta sobre la foto tal como se ve en pantalla: con la versión web la lente se ve más borrosa que con el original (`V`).
+
+### Por dónde ibas
+
+La galería recuerda la última foto que viste de cada carpeta. Al volver a abrirla continúa en esa foto y lo avisa en una barra azul: **Continuing where you left off: photo N of M**. **Start from the first photo** (o `Inicio`) va a la primera. En la pantalla de inicio, cada proyecto muestra **At N / M**.
+
+- Solo cuenta la carpeta entera: lo que ves con un filtro (favoritas, mapa, fotos cercanas) no mueve la marca.
+- Si la foto donde ibas ya no está (la descartaste), continúa en la misma posición de la lista.
+- La marca se guarda en este navegador; en otro navegador u otro PC se empieza por la primera foto.
+
 ### Panel de información
 
 A la izquierda de la foto hay un panel con:
 
 - Nombre del archivo y qué estás viendo (**Showing: Web version** u **Original**).
 - **Resolution** (resolución) y **Size** (tamaño en disco) de la versión mostrada.
-- **Camera** (modelo de cámara), **Lens** (objetivo) y **Date** (fecha de la toma), si la foto los tiene.
+- **Camera** (modelo de cámara), **Lens** (objetivo) y **Date** (fecha de la toma), si la foto los tiene. Si la foto no guarda la fecha (WhatsApp la borra al enviar), se toma del nombre del archivo: `IMG_20260116_195017` da día y hora; `IMG-20260116-WA0003` solo el día, y la hora se toma de la fecha del archivo si es del mismo día (si no, queda a las 00:00). Lo mismo con los vídeos (`VID_…`) y las capturas (`Screenshot_2021-04-11-09-18-31…`), también en el catálogo del archivo.
 - **Location** (coordenadas GPS) con un minimapa y tres acciones: **View on map** (abre la foto en el mapa de fotos), **Nearby photos** (muestra en la galería las fotos tomadas a menos de 1 km) y **Open in OpenStreetMap** (pestaña nueva). Solo aparece si la foto tiene GPS.
 
 El botón **Hide** pliega el panel y **Info** lo vuelve a desplegar.
@@ -295,6 +305,8 @@ Pulsa `?` en cualquier momento para ver la ayuda de atajos (`Esc` la cierra).
 | Galería | `H` | Voltear en horizontal |
 | Galería | `V` | Cambiar entre versión web y original |
 | Galería | `M` | Abrir la foto en el mapa |
+| Galería | `L` | Activar o desactivar la lupa |
+| Galería | `+` / `-` o rueda | Aumento de la lupa (con la lupa activada) |
 | Galería | `Ctrl+clic` en una miniatura | Seleccionar o deseleccionar para acciones por lotes |
 | Galería | Rueda / arrastrar | Zoom / mover la imagen ampliada |
 | Duplicados | `1`–`9` | Seleccionar o deseleccionar la foto con ese número |
@@ -449,6 +461,7 @@ Para que todos los discos de backup tengan lo mismo sin ir carpeta a carpeta. Es
 1. **Cataloga antes cada disco** con `catalog.py escanear` (un disco nuevo, entero; uno ya catalogado, vuelve a escanearlo si lo has tocado fuera de la aplicación). Si un disco tiene cosas que no son fotos (música, películas…), cataloga solo sus carpetas de fotos (`catalog.py escanear D:\Fotos`): lo que no está catalogado no se copia.
 2. **Elige qué hace cada disco:**
    - **Gives and receives**: recibe lo que le falta y da lo que solo tiene él.
+   - **Gives, receives only favorites**: da lo que solo tiene él y recibe **solo las favoritas**, en las mismas carpetas que en los otros discos. Para un disco pequeño que no puede con todo.
    - **Only gives**: da lo que solo tiene él, pero no recibe nada. Para un disco demasiado pequeño o con mala salud (CrystalDiskInfo).
    - **Left out**: no participa. El del PC y los desconectados empiezan así.
    - **layout reference**: el disco cuya estructura de carpetas se sigue. Lo que se copia sale de él primero, así que las carpetas nuevas quedan como en él.
@@ -477,6 +490,92 @@ En la portada, el botón **Archive catalog** abre los discos catalogados carpeta
 - **Si una carpeta cambia después de revisarla** (al volver a escanear aparecen, desaparecen o cambian archivos), la marca pasa a ⚠ **changed** y deja de contar: hay que mirarla otra vez y volver a marcarla.
 - **Only not reviewed** oculta lo que ya está revisado, para ver lo que queda.
 - Las marcas son de cada disco: revisar «Fotos/Roma» en un disco no marca la carpeta equivalente en otro (las rutas pueden ser distintas). Se guardan en el catálogo; en los discos no se escribe nada.
+
+### Favoritas del archivo
+
+Las favoritas de los discos de backup se marcan **en la foto, no en el archivo**: el catálogo reconoce cada foto por su contenido, así que una favorita marcada mirando un disco es favorita en todos los discos que la tienen, aunque allí esté en otra carpeta o con otro nombre. En los discos no se escribe nada.
+
+- La columna **Favorites** de Archive catalog dice cuántas favoritas tiene cada carpeta y, con la barra, qué parte de sus fotos y vídeos has mirado ya en busca de favoritas (✓ cuando está toda). Al hacer clic se abre la carpeta foto a foto (ver abajo). El resumen de arriba da el total del disco.
+- **Look for favorites** abre, foto a foto, la siguiente carpeta que te queda por mirar; **Favorites pending** deja en la tabla solo las que tienen fotos sin mirar.
+
+**Foto a foto, como en un proyecto.** Las fotos antiguas del backup no pasaron por un proyecto, así que se revisan igual que una carpeta del PC:
+
+- La pantalla es la de la galería: la foto grande (del disco si está conectado; si no, su miniatura del PC), el panel de información con cámara, fecha y mapa, la tira de miniaturas y la barra temporal (**Name** / **Date**). Los vídeos se reproducen si el disco está conectado.
+- **F** o `*` marca o desmarca favorita. **D** o `Supr` descarta y pasa a la siguiente; la descartada queda tachada en la tira y **Z** o **Undo** la recupera. **D** sobre una descartada te la quedas otra vez.
+- **Ctrl+clic** en la tira selecciona varias, para marcarlas favoritas o descartarlas a la vez.
+- La **lupa** (`L`, rueda o `+`/`-` para el aumento) funciona igual que en la galería (sección 3). Con el disco desconectado amplía la miniatura, así que se ve borrosa.
+- **Similar (N)** abre las **fotos parecidas hechas seguidas** (ráfagas, la misma pose), grupo a grupo, con la pantalla de **Find Duplicates** (sección 4): números `1`–`9` para elegir, **Keep selected, discard others** (`0`), **Discard selected** (`Supr`), **Skip group** (`S`), lupa (`L`) y 5 segundos para deshacer (`Z`). Descartar aquí es lo mismo que **D**: va a la papelera de cada disco al aplicar los cambios. Un grupo resuelto o saltado no se vuelve a proponer en este navegador.
+- **Favorites** enseña solo las favoritas; **Subfolders** añade las de las subcarpetas.
+- **Grid** pasa a la vista en cuadrícula de la carpeta, donde están **Minimize the rest** y **Apply on the connected disks** (ver abajo). Desde la cuadrícula, **Photo by photo** y **Similar** vuelven aquí.
+- **Looked at: next folder** da la carpeta por mirada y abre la siguiente, también foto a foto.
+
+**En la cuadrícula:**
+
+- La **estrella** de cada miniatura la marca o desmarca. Al hacer clic en una foto se ve grande: **F** marca favorita, **← →** pasan de foto, **Esc** cierra.
+- **Include subfolders** enseña también las subcarpetas, separadas por título; **Only favorites**, solo las favoritas.
+- **Looked at: next folder**: das la carpeta por mirada y pasas a la siguiente que queda. **Not looked at** lo deshace.
+- «Mirada» también va en las fotos: si las mismas fotos están en otra carpeta o en otro disco, allí cuentan como miradas.
+
+### Revisar una carpeta: favoritas, descartes y minimizar
+
+La forma de trabajar con una carpeta del archivo:
+
+1. **Marca las favoritas** (estrella o **F**).
+2. **Descarta** las repetidas y las que no te gustan: la papelera de la miniatura (aparece al pasar el ratón) o **D** en la foto grande. Se ven en gris con «to the trash»; vuelve a pulsar para quedártela. Para encontrar las repetidas, las fotos **casi iguales hechas seguidas** (ráfagas, la misma pose) llevan debajo una **línea del mismo color**.
+3. **Minimize the rest**: las fotos JPEG que no son favoritas (ni descartadas) se reducen en el PC a **3000 px como máximo, calidad 85**, conservando la fecha, el GPS y el resto del EXIF (unos 0,6–0,9 MB en lugar de 2–5 MB). Necesita el disco conectado, porque lee las fotos de él; no escribe nada en él. Las fotos de menos de 300 KB (WhatsApp, cámaras antiguas) y las que no bajarían al menos un 20 % se quedan como están. Salen con «to minimize». **Undo minimize** lo deshace.
+4. **Looked at: next folder** y a la siguiente.
+
+**Nada de esto toca los discos hasta que aplicas los cambios.** Arriba de la carpeta, «Not yet on the disks» dice qué falta en cada disco, y **Apply on the connected disks** lo hace:
+
+- La versión pequeña ocupa el sitio de cada original, con el mismo nombre y la misma fecha. El original se mueve a `_originales_reemplazados\` de ese disco.
+- Lo descartado se mueve a `_papelera\` de cada disco.
+- **No se borra nada**: esas dos carpetas se vacían después con **Free space** (ver más abajo), cuando ya es seguro.
+- Se hace **en todos los discos que tienen esas fotos**, también donde la carpeta ya estaba completa y se llama distinto. Un disco desconectado se pone al día la próxima vez: **Sync disks** aplica primero estos cambios en los discos que participan y después copia lo que falta (ya en su versión pequeña).
+- Mientras no esté aplicado en ningún disco, todo se puede deshacer. Marcar como favorita una foto minimizada o descartada la deja como estaba.
+- Lo descartado ya no se copia a ningún disco ni cuenta en `cobertura`.
+- Los **archivos repetidos idénticos** (la misma foto dos veces en el disco) no se resuelven aquí: descartar una descarta la foto entera, en todas sus copias. Para eso está **Free space**.
+
+### Liberar espacio (botón «Free space»)
+
+**Copias idénticas dentro de un disco.** El mismo archivo en dos o más sitios del mismo disco, casi siempre una carpeta entera copiada dos veces (`FaltanPCCurro\2018-Año\2018_Republica checa` y `fotosHD\2018-Año\2018_Republica checa`). En tus discos son unos 40 GB en el Iomega y unos 100 GB en el ScanDisk y en el Seagate.
+
+- Se ven por **grupos de carpetas** que tienen los mismos archivos, de más a menos espacio, con unas miniaturas y cuántos archivos tiene cada carpeta. Elige el disco arriba; **Filter by folder** busca por nombre.
+- Marca la carpeta que **se queda** con los archivos. Viene propuesta la que no se llama como una copia («Copia», «Nueva carpeta», «Recolocadas», «FaltanPC», «FotosConEstrella»…) y tiene más archivos; revísala.
+- **Keep them there** mueve las otras copias a `_papelera\` de ese disco (con su ruta), y quita las carpetas que se quedan vacías. **Do all as chosen** lo hace con todos los grupos de la lista (o los filtrados).
+- **mark them as favorites**: si la carpeta que las pierde era una selección de las mejores («FotosConEstrella», «Mejores», «Imprimir»…), esas fotos quedan como favoritas. Viene marcado cuando el nombre lo sugiere.
+- La foto **no se descarta**: sigue en la carpeta elegida, y los otros discos no cambian. Necesita el disco conectado; la lista se ve sin él.
+- Un mismo archivo dos veces en la misma carpeta («IMG_1.jpg» e «IMG_1 (2).jpg») se queda con el nombre sin «(2)» ni «copia».
+
+**Vaciar la papelera de cada disco.** Una tarjeta por disco dice qué hay en `_papelera\` y `_originales_reemplazados\`, qué se puede borrar ya y qué tiene que esperar. **Delete … for good** borra de verdad (pide confirmación; no se puede deshacer), solo en un disco conectado y solo lo que es seguro:
+
+- una copia repetida cuya gemela sigue en uso en ese disco;
+- algo que descartaste, cuando ningún disco lo tiene ya en uso (los cambios están aplicados en todos);
+- un original sustituido por su versión pequeña, cuando ningún disco usa ya el original **y la versión pequeña está al menos en 2 discos** (si solo está en uno, «sync first»).
+
+Lo demás se queda: lo que aún usa otro disco («apply the changes there first») y lo que el catálogo no sabe por qué está allí (puesto a mano). Los dañados apartados (`_dañados\`) no se borran nunca desde aquí.
+
+### Álbum con las favoritas (botón «Album»)
+
+Busca las favoritas de **todos los discos** y copia las que elijas a una carpeta del PC, para hacer un álbum, imprimir o compartir.
+
+- **Filtros:** fechas (**From / To**), **Camera**, **Kind** (fotos o vídeos), **Folder contains** (parte del nombre de la carpeta, en cualquier disco) y **Place**: escribe un lugar, pulsa la lupa y elige; salen las favoritas con GPS dentro de esa zona. La búsqueda del lugar consulta OpenStreetMap con el texto escrito (como en el mapa), nada más.
+- Salen todas elegidas; un clic en una la deja fuera (**Choose all / Choose none**).
+- Escribe la carpeta del álbum (**name it** la nombra según la búsqueda) y **Copy … to the album**. Cada foto se copia de un disco conectado, en su versión más grande, y se comprueba. Con **names start with the date** se llaman «2019-05-03 10-22-11 IMG_123.jpg» y salen en orden en cualquier programa.
+- Las que están en discos desconectados se avisan: conecta el disco y vuelve a copiar; **lo que ya está en la carpeta no se copia otra vez**. Nunca se sobrescribe nada.
+
+### Rescatar fotos dañadas (botón «Rescue»)
+
+Para las fotos dañadas **que no tienen una copia buena en ningún disco**. **Primero prueba Repair** en Compare (coge la copia buena de otro disco si la hay); la página avisa de las que quizá la tengan («Maybe whole»: una foto con el mismo nombre del mismo momento, o en una carpeta del mismo nombre).
+
+Una foto cortada o con parte de los datos machacados aún se ve desde arriba hasta donde empieza el daño, y casi todas las cámaras guardan dentro una vista previa pequeña (160 × 120) de la foto entera. Con eso:
+
+- **sharp + preview**: arriba nítida y, desde donde empieza el daño, la vista previa ampliada (borrosa, pero la foto entera);
+- **only the top**: solo la parte nítida, el resto gris (sin vista previa);
+- **only its small preview**: no se puede leer nada de la foto; queda la vista previa, ampliada a 640 px.
+
+**Try to rescue** lee del disco (conectado) cada foto dañada y prepara en el PC lo que se puede salvar; no escribe en el disco. Después **mira cada una** (clic para verla grande) y pulsa **Keep** o **Leave**: a veces la vista previa también está dañada (bloques de colores, gris). **Keep the … not left out** se queda con todas las que no has dejado fuera. Lo elegido se pone en los discos con **Apply on the connected disks** (o al sincronizar), en todos los que tienen esa foto dañada: la rescatada ocupa su sitio con el mismo nombre y la dañada se guarda en `_dañados\`, por si algún día aparece una copia buena.
+
+En tus discos: en el Iomega muchas fotos dañadas solo conservan la vista previa (probado con 120 de ellas). En el ScanDisk y el Seagate más de la mitad figuran como **cortadas** y con un tamaño normal de foto de móvil, así que es probable que se salve buena parte de cada una; se verá al rescatarlas, porque esos discos no estaban conectados.
 
 ---
 

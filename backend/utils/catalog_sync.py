@@ -181,6 +181,10 @@ def plan_copy(db: Session, source: str, target: str, folder: str = '', conflicts
     # Videos the user chose to delete (in either version): they go to the trash, not to other disks
     discarded = {sha for row in db.query(VideoReduction.original_sha256, VideoReduction.reduced_sha256)
                  .filter(VideoReduction.status == 'discarded') for sha in row if sha}
+    # Photos and videos discarded from the folder viewer, in either version: they go to the trash too
+    thrown = {sha for (sha,) in db.query(Asset.sha256).filter(Asset.discarded.is_(True))}
+    thrown |= {reduced for original, reduced in db.query(VideoReduction.original_sha256, VideoReduction.reduced_sha256)
+               if original in thrown and reduced}
 
     def taken(path: str) -> bool:
         return path.lower() in on_target or path.lower() in planned
@@ -189,8 +193,11 @@ def plan_copy(db: Session, source: str, target: str, folder: str = '', conflicts
         for item in comparison.files[path]:
             if item.situation == BOTH or not _wanted(item, kind):
                 continue
+            if item.sha256 in thrown:
+                plan.skipped['descartada: va a la papelera de cada disco'] += 1
+                continue
             if item.sha256 in to_reduce:
-                plan.skipped['vídeo con su versión reducida elegida: aplícala antes (Reduce videos)'] += 1
+                plan.skipped['con su versión reducida elegida: se pone en los discos antes (Sync lo hace solo)'] += 1
                 continue
             if item.sha256 in discarded:
                 plan.skipped['vídeo que has decidido borrar (Reduce videos)'] += 1
@@ -473,7 +480,7 @@ def _close_abandoned_runs(db: Session):
     db.commit()
 
 
-_CLOSED_BY_RESTART = ('copiar', 'reparar', 'renombrar', 'reducir', 'sincronizar')
+_CLOSED_BY_RESTART = ('copiar', 'reparar', 'renombrar', 'reducir', 'sincronizar', 'duplicados', 'vaciar')
 
 SUMMED = ('copied', 'bytes', 'replaced_versions', 'replaced_damaged', 'set_aside', 'deleted', 'failed')
 
@@ -541,9 +548,11 @@ NAME_FROM_ANOTHER_SOURCE = 'otro disco trae a ese sitio un archivo distinto con 
 SMALLER_VERSION_ELSEWHERE = 'otro disco trae una versión más grande de la misma foto'
 
 
-def check_sync(db: Session, sources: list, targets: list):
+def check_sync(db: Session, sources: list, targets: list, favorites_only=()):
     if not targets:
         raise CatalogError("Elige al menos un disco que reciba")
+    if not set(favorites_only) <= set(targets):
+        raise CatalogError("Un disco que solo recibe favoritas tiene que estar entre los que reciben")
     if len(set(sources)) != len(sources) or len(set(targets)) != len(targets):
         raise CatalogError("Hay discos repetidos en la lista")
     for name in {*sources, *targets}:
@@ -553,14 +562,34 @@ def check_sync(db: Session, sources: list, targets: list):
             raise CatalogError(f"«{target}» no tiene de dónde recibir: elige otro disco como origen")
 
 
-def plan_sync(db: Session, sources: list, target: str, conflicts: bool = False) -> list:
+NOT_FAVORITE = 'no es favorita: este disco solo recibe las favoritas'
+
+
+def favorite_shas(db: Session) -> set:
+    """The contents of the favorites, also their reduced version if they have one"""
+    ids = {asset_id for (asset_id,) in db.query(Asset.id).filter(Asset.favorite.is_(True))}
+    shas = {sha for (sha,) in db.query(Asset.sha256).filter(Asset.favorite.is_(True))}
+    return shas | {sha for sha, asset_id in reduced_assets(db).items() if asset_id in ids}
+
+
+def plan_sync(db: Session, sources: list, target: str, conflicts: bool = False,
+              favorites_only: bool = False) -> list:
     """
     What `target` lacks of every disk in `sources` (whole disks): one plan per source, each content
     taken once, from the first source that has it, so the first source also decides where new folders
     go. Of the versions of a photo that `target` lacks (the original on one disk, a recompressed copy
-    on another), only the largest is copied. Changes nothing.
+    on another), only the largest is copied. With `favorites_only` (a small disk), only the favorites,
+    in the same folders as on the other disks. Changes nothing.
     """
     plans = [plan_copy(db, source, target, '', conflicts) for source in sources if source != target]
+    if favorites_only:
+        favorites, counted = favorite_shas(db), set()
+        for plan in plans:
+            left_out = {a.sha256 for a in plan.actions if a.sha256 not in favorites} - counted
+            if left_out:   # each content counted once, from the first source that has it
+                plan.skipped[NOT_FAVORITE] += len(left_out)
+                counted |= left_out
+            plan.actions = [a for a in plan.actions if a.sha256 in favorites]
 
     # Versions of a photo: same perceptual hash and date taken (as in the coverage report)
     photo_key = {sha: (phash, date) for sha, phash, date in
@@ -603,12 +632,14 @@ def free_space(db: Session, name: str) -> Optional[int]:
     return shutil.disk_usage(root).free if root else None
 
 
-def sync_disks(db: Session, sources: list, targets: list, task=None, conflicts: bool = False) -> dict:
+def sync_disks(db: Session, sources: list, targets: list, task=None, conflicts: bool = False,
+               favorites_only=()) -> dict:
     """
-    Copy to each target what it lacks of the sources (see plan_sync), one target after another.
-    Every disk taking part must be connected, and each target must have room for all it lacks.
+    Copy to each target what it lacks of the sources (see plan_sync), one target after another; to
+    those in `favorites_only`, only the favorites. Every disk taking part must be connected, and each
+    target must have room for all it lacks.
     """
-    check_sync(db, sources, targets)
+    check_sync(db, sources, targets, favorites_only)
     roots = connected_roots(refresh=True)
     unplugged = [name for name in dict.fromkeys([*sources, *targets])
                  if find_volume(db, name).serial not in roots]
@@ -618,7 +649,7 @@ def sync_disks(db: Session, sources: list, targets: list, task=None, conflicts: 
     def make_plans():
         plans = []
         for target in targets:
-            for_target = plan_sync(db, sources, target, conflicts)
+            for_target = plan_sync(db, sources, target, conflicts, target in favorites_only)
             needed = sum(p.bytes for p in for_target)
             free = free_space(db, target)
             if free is not None and needed + FREE_SPACE_MARGIN > free:
@@ -627,7 +658,16 @@ def sync_disks(db: Session, sources: list, targets: list, task=None, conflicts: 
             plans += for_target
         return plans
 
-    return _run_plans(db, 'sincronizar', list(dict.fromkeys([*sources, *targets])), '', make_plans, task)
+    # First the user's decisions on these disks, even where a folder is already complete: the reduced
+    # photos and videos in place of their originals, and what was discarded to the trash
+    from utils.video_reduce import apply_reductions   # it builds on this module
+    disks = list(dict.fromkeys([*sources, *targets]))
+    applied = apply_reductions(db, task, disks)
+    if applied['cancelled']:
+        return {'targets': {}, 'cancelled': True, 'applied': applied, 'errors': [], 'error_count': 0}
+    result = _run_plans(db, 'sincronizar', disks, '', make_plans, task)
+    result['applied'] = applied
+    return result
 
 
 # --- Folder names ---

@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Folder, FolderOpen, HardDrive, Image, Star, Trash2, Loader } from 'lucide-react';
+import { Bookmark, Folder, FolderOpen, HardDrive, Image, Star, Trash2, Loader } from 'lucide-react';
 import { apiErrorMessage, foldersAPI } from '../services/api';
 import { useToast } from '../components/Toast';
 import FolderBrowser from '../components/FolderBrowser';
+import { readReviewPosition } from '../utils/reviewPosition';
 import './Home.css';
 
 function Home() {
@@ -172,6 +173,17 @@ function Home() {
                       <Image size={16} />
                       <span>{folder.total_photos} photos</span>
                     </div>
+                    {(() => {
+                      const position = readReviewPosition(folder.id);
+                      return position && folder.total_photos > 0 && (
+                        <div className="stat" title="Where you left off reviewing (opening the folder resumes there)">
+                          <Bookmark size={16} />
+                          <span>
+                            At {Math.min(position.index + 1, folder.total_photos)} / {folder.total_photos}
+                          </span>
+                        </div>
+                      );
+                    })()}
                     <div className="stat">
                       <Star size={16} />
                       <span>{folder.favorites_count || 0} favorites</span>

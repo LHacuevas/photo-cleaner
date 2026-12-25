@@ -28,7 +28,8 @@ export function PlanSummary({ plan }) {
   return (
     <div className="dialog-plan">
       <div className="dialog-plan-head">
-        <strong>{plan.target}</strong>: {plan.files.toLocaleString()} files, {formatFileSize(plan.bytes) || '0 B'}
+        <strong>{plan.target}</strong>{plan.favorites_only && ' (only favorites)'}: {plan.files.toLocaleString()} files,
+        {' '}{formatFileSize(plan.bytes) || '0 B'}
         {plan.free != null && (
           <span className={fitsOn(plan) ? 'archive-muted' : 'dialog-warn-text'}>
             {' '}· {formatFileSize(plan.free) || '0 B'} free{!fitsOn(plan) && ': it does not fit'}
@@ -38,7 +39,8 @@ export function PlanSummary({ plan }) {
       {plan.files === 0 && <p className="archive-muted">Nothing to copy: it already has everything that can be copied.</p>}
       {!fitsOn(plan) && (
         <p className="dialog-warn-text">
-          Set it to «Only gives» (it still passes on what only it has) or make room on it first.
+          Set it to «Only gives» (it still passes on what only it has){!plan.favorites_only && ' or «receives only favorites»'},
+          {' '}or make room on it first.
         </p>
       )}
       <ul>

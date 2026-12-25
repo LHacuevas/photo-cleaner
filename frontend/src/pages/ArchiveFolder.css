@@ -1,0 +1,202 @@
+.folder-path {
+  font-size: 0.85rem;
+  word-break: break-all;
+}
+
+.folder-grid {
+  margin-top: 0.75rem;
+}
+
+.folder-grid-heading {
+  grid-column: 1 / -1;
+  margin-top: 0.6rem;
+  padding-bottom: 0.2rem;
+  border-bottom: 1px solid #2c2c2a;
+  color: #bbb;
+  font-size: 0.85rem;
+}
+
+.folder-card.is-favorite {
+  border-color: #b8901c;
+}
+
+.favorite-star {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: flex;
+  padding: 4px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #ddd;
+  cursor: pointer;
+}
+
+.favorite-star:hover {
+  color: #fff;
+  background: rgba(0, 0, 0, 0.8);
+}
+
+.favorite-star.on {
+  color: #f5c542;
+}
+
+.favorite-inline {
+  color: #f5c542;
+  vertical-align: -2px;
+}
+
+/* The photo large */
+.folder-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  grid-template-columns: 56px 1fr 56px;
+  grid-template-rows: auto 1fr auto;
+  background: rgba(0, 0, 0, 0.94);
+}
+
+.folder-viewer-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.5rem 0.8rem;
+  font-size: 0.85rem;
+}
+
+.folder-viewer-bar .favorite-star {
+  position: static;
+}
+
+.folder-viewer-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #ddd;
+}
+
+.folder-viewer-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  text-align: center;
+}
+
+.folder-viewer-frame img,
+.folder-viewer-frame video {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.folder-viewer-nav {
+  align-self: center;
+  justify-self: center;
+  border: none;
+  background: none;
+  color: #aaa;
+  cursor: pointer;
+}
+
+.folder-viewer-nav:hover {
+  color: #fff;
+}
+
+.folder-viewer-help {
+  grid-column: 1 / -1;
+  padding: 0.4rem;
+  text-align: center;
+  font-size: 0.8rem;
+}
+
+.discard-button {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  display: flex;
+  padding: 4px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #ddd;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.folder-card:hover .discard-button,
+.folder-card:focus-within .discard-button,
+.discard-button.on {
+  opacity: 1;
+}
+
+.discard-button:hover {
+  color: #ff8a80;
+  background: rgba(0, 0, 0, 0.8);
+}
+
+.discard-button.on {
+  color: #fff;
+  background: #b3261e;
+}
+
+.folder-viewer-bar .discard-button {
+  position: static;
+  opacity: 1;
+}
+
+.folder-card.is-discarded img {
+  opacity: 0.3;
+  filter: grayscale(1);
+}
+
+.folder-card.is-discarded .compare-card-name {
+  text-decoration: line-through;
+  color: #999;
+}
+
+.folder-viewer-frame.is-discarded img,
+.folder-viewer-frame.is-discarded video {
+  opacity: 0.45;
+}
+
+.folder-badge {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  color: #fff;
+}
+
+.folder-badge.discarded {
+  background: #b3261e;
+}
+
+.folder-badge.reduced {
+  background: rgba(30, 90, 160, 0.85);
+}
+
+.folder-changes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid #2f4f7a;
+  border-radius: 8px;
+  background: #15202e;
+  font-size: 0.88rem;
+}
+
+.folder-changes > span {
+  flex: 1;
+  min-width: 240px;
+}

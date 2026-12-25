@@ -1,7 +1,11 @@
 import { Trash2, Star, X } from 'lucide-react';
 import './BatchActionBar.css';
 
-function BatchActionBar({ selectedIds, total, onFavorite, onDelete, onClear, isLoading }) {
+// `deleteLabel` / `deleteTitle`: the archive review discards instead of deleting
+function BatchActionBar({
+  selectedIds, total, onFavorite, onDelete, onClear, isLoading,
+  deleteLabel = 'Delete', deleteTitle = 'Delete selected photos'
+}) {
   if (selectedIds.length === 0) {
     return null;
   }
@@ -29,10 +33,10 @@ function BatchActionBar({ selectedIds, total, onFavorite, onDelete, onClear, isL
           className="batch-btn batch-btn-delete"
           onClick={onDelete}
           disabled={isLoading}
-          title="Delete selected photos"
+          title={deleteTitle}
         >
           <Trash2 size={18} />
-          <span>Delete</span>
+          <span>{deleteLabel}</span>
         </button>
 
         <button

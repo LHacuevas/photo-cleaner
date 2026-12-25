@@ -7,6 +7,7 @@ Read-only for the disks: the only thing written is the review mark, in the catal
 
 import re
 from dataclasses import asdict
+from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -15,11 +16,13 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database import VideoReduction, Volume, get_db
-from utils import video_reduce
+from utils import catalog_album, catalog_cleanup, photo_reduce, photo_rescue, video_reduce
 from utils.catalog import (BOTH, CatalogError, check_kind, connected_roots, ensure_video_thumbnail, folder_comparison,
                            folder_tree, normalize_folder, open_in_explorer, original_path, set_folder_review, thumb_path, volume_statuses)
 
 SHA256_RE = re.compile(r'[0-9a-f]{64}')
+from utils.catalog_favorites import (FOLDER_FILES_LIMIT, folder_files, next_pending_folder, set_favorite,
+                                     set_favorites_reviewed)
 from utils.catalog_runs import recent_runs
 from utils.catalog_sync import (check_sync, copy_folder, free_space, plan_copy, plan_repair, plan_sync, rename_folder,
                                 repair_folder, sync_disks, validate_pair)
@@ -151,6 +154,75 @@ def compare_files(a: str, b: str, path: str = "", everything: bool = False, recu
     return [asdict(item) for item in files[:COMPARE_FILES_LIMIT]]
 
 
+# --- Favorites: marks on the content, valid on every disk ---
+
+@router.get("/folder/files")
+def get_folder_files(volume: str, path: str = "", recursive: bool = False, db: Session = Depends(get_db)):
+    """The photos and videos of a folder of a disk with their marks, and the next folder still to look at"""
+    try:
+        files = folder_files(db, volume, path, recursive)
+        next_pending = next_pending_folder(db, volume, path)
+    except CatalogError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"volume": volume, "path": normalize_folder(path), "files": [asdict(f) for f in files],
+            "limit": FOLDER_FILES_LIMIT, "next_pending": next_pending}
+
+
+@router.get("/favorites/next-pending")
+def get_next_pending(volume: str, after: Optional[str] = None, db: Session = Depends(get_db)):
+    """The next folder of the disk with photos not yet looked at in search of favorites"""
+    try:
+        return {"path": next_pending_folder(db, volume, after)}
+    except CatalogError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+class FavoriteRequest(BaseModel):
+    asset_ids: list[int]
+    favorite: bool = True
+
+
+@router.post("/favorites")
+def mark_favorites(request: FavoriteRequest, db: Session = Depends(get_db)):
+    """Mark or unmark contents as favorites (on every disk at once)"""
+    return {"changed": set_favorite(db, request.asset_ids, request.favorite)}
+
+
+@router.get("/favorites/search")
+def search_favorites(date_from: Optional[datetime] = None, date_to: Optional[datetime] = None, camera: str = "",
+                     folder: str = "", kind: str = "", south: Optional[float] = None, north: Optional[float] = None,
+                     west: Optional[float] = None, east: Optional[float] = None, db: Session = Depends(get_db)):
+    """The favorites of every disk matching the filters (date, camera, folder, kind, a place's box), oldest first"""
+    bbox = (south, north, west, east) if None not in (south, north, west, east) else None
+    found = catalog_album.search_favorites(db, date_from, date_to, camera, folder, kind, bbox)
+    return {**found, "favorites": [asdict(f) for f in found["favorites"]], "limit": catalog_album.SEARCH_LIMIT,
+            "default_folder": str(catalog_album.default_folder())}
+
+
+class AlbumRequest(BaseModel):
+    asset_ids: list[int]
+    destination: str          # a folder of the PC (full path)
+    by_date: bool = True      # names starting with the date taken, so they sort by date
+
+
+@router.post("/album/export")
+def export_album(request: AlbumRequest):
+    """Copy the chosen favorites to a folder of the PC, in the background, from the connected disks"""
+    if not request.asset_ids:
+        raise HTTPException(status_code=400, detail="No hay ninguna foto elegida")
+
+    def run(task=None):
+        from database import SessionLocal
+        session = SessionLocal()
+        try:
+            return catalog_album.export_album(session, request.asset_ids, request.destination, request.by_date, task)
+        finally:
+            session.close()
+
+    task_id = task_queue.enqueue(f"Export {len(request.asset_ids)} favorites", run)
+    return {"task_id": task_id}
+
+
 class ReviewRequest(BaseModel):
     volume: str
     path: str = ""
@@ -163,6 +235,108 @@ def review_folder(request: ReviewRequest, db: Session = Depends(get_db)):
     """Mark a folder (and with `recursive`, everything inside it) as reviewed or not"""
     try:
         changed = set_folder_review(db, request.volume, request.path, request.reviewed, request.recursive)
+    except CatalogError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"changed": changed}
+
+
+class DiscardRequest(BaseModel):
+    asset_ids: list[int]
+    discarded: bool = True
+
+
+@router.post("/discard")
+def discard(request: DiscardRequest, db: Session = Depends(get_db)):
+    """Discard contents (to the trash of every disk when the changes are applied), or take them back"""
+    try:
+        return {"changed": photo_reduce.set_discarded(db, request.asset_ids, request.discarded)}
+    except CatalogError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/discard/on-page-hide")
+def discard_on_page_hide(asset_ids: str, db: Session = Depends(get_db)):
+    """
+    The same, sent while the tab closes (the undo window of the similar photos review): the ids go
+    in the URL, "1,2,3", so the browser can send it without a CORS preflight, which it would not wait for
+    """
+    try:
+        ids = [int(i) for i in asset_ids.split(',') if i.strip()]
+    except ValueError:
+        raise HTTPException(status_code=400, detail="asset_ids: números separados por comas")
+    try:
+        return {"changed": photo_reduce.set_discarded(db, ids, True)}
+    except CatalogError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+class FolderRequest(BaseModel):
+    volume: str
+    path: str = ""
+    recursive: bool = False
+
+
+@router.post("/folder/minimize/preview")
+def minimize_preview(request: FolderRequest, db: Session = Depends(get_db)):
+    """How many photos of the folder minimizing would reduce (the non-favorites), and their size"""
+    try:
+        photos = photo_reduce.to_minimize(db, request.volume, request.path, request.recursive)
+    except CatalogError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"photos": len(photos), "bytes": sum(size or 0 for _, size, _ in photos),
+            "max_side": photo_reduce.MAX_SIDE, "quality": photo_reduce.QUALITY}
+
+
+@router.post("/folder/minimize")
+def minimize(request: FolderRequest):
+    """Reduce the non-favorite photos of a folder on the PC, in the background (the disk is only read)"""
+    def run(task=None):
+        from database import SessionLocal
+        session = SessionLocal()
+        try:
+            return photo_reduce.minimize_folder(session, request.volume, request.path, request.recursive, task)
+        finally:
+            session.close()
+
+    task_id = task_queue.enqueue(f"Minimize {request.path or '/'} of {request.volume}", run)
+    return {"task_id": task_id}
+
+
+@router.post("/folder/unminimize")
+def unminimize(request: FolderRequest, db: Session = Depends(get_db)):
+    """Undo the minimizing of a folder where it is not yet on any disk"""
+    try:
+        return {"cancelled": photo_reduce.unminimize_folder(db, request.volume, request.path, request.recursive)}
+    except CatalogError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/changes")
+def get_changes(db: Session = Depends(get_db)):
+    """What applying the user's decisions would do on each disk (reduce, to the trash)"""
+    return photo_reduce.pending_changes(db)
+
+
+@router.post("/changes/apply")
+def apply_changes():
+    """Apply the decisions on the connected disks, in the background: reduced versions in place, discards to the trash"""
+    def run(task=None):
+        from database import SessionLocal
+        session = SessionLocal()
+        try:
+            return video_reduce.apply_reductions(session, task)
+        finally:
+            session.close()
+
+    task_id = task_queue.enqueue("Apply the changes on the disks", run)
+    return {"task_id": task_id}
+
+
+@router.post("/folders/favorites-reviewed")
+def review_folder_favorites(request: ReviewRequest, db: Session = Depends(get_db)):
+    """Mark the photos of a folder (with `recursive`, of everything inside it) as looked at for favorites, or not"""
+    try:
+        changed = set_favorites_reviewed(db, request.volume, request.path, request.reviewed, request.recursive)
     except CatalogError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"changed": changed}
@@ -237,6 +411,7 @@ class SyncRequest(BaseModel):
     sources: list[str]    # the disks that give, in order of preference: the first sets where new folders go
     targets: list[str]    # the disks that receive what they lack of the others
     conflicts: bool = False
+    favorites_only: list[str] = []   # targets that only receive the favorites (a small disk)
 
 
 @router.post("/sync/plan")
@@ -244,16 +419,16 @@ def sync_plan(request: SyncRequest, db: Session = Depends(get_db)):
     """What each target lacks of the sources and where it would come from. Changes nothing."""
     result = []
     try:
-        check_sync(db, request.sources, request.targets)
+        check_sync(db, request.sources, request.targets, request.favorites_only)
         for target in request.targets:
-            plans = plan_sync(db, request.sources, target, request.conflicts)
+            plans = plan_sync(db, request.sources, target, request.conflicts, target in request.favorites_only)
             actions = [{**asdict(a), "source": p.source} for p in plans for a in p.actions]
             skipped = {}
             for p in plans:
                 for reason, count in p.skipped.items():
                     skipped[reason] = skipped.get(reason, 0) + count
             result.append({
-                "target": target, "free": free_space(db, target),
+                "target": target, "free": free_space(db, target), "favorites_only": target in request.favorites_only,
                 "files": len(actions), "bytes": sum(p.bytes for p in plans),
                 "copies": sum(p.count("copy") for p in plans),
                 "replace_versions": sum(p.count("replace_version") for p in plans),
@@ -265,14 +440,18 @@ def sync_plan(request: SyncRequest, db: Session = Depends(get_db)):
             })
     except CatalogError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return {"sources": request.sources, "plans": result}
+    # Applied first on the disks taking part: reductions in place of originals, discards to the trash
+    changes = photo_reduce.pending_changes(db)
+    disks = {*request.sources, *request.targets}
+    return {"sources": request.sources, "plans": result,
+            "changes": {name: entry for name, entry in changes.items() if name in disks}}
 
 
 @router.post("/sync/run")
 def sync_run(request: SyncRequest, db: Session = Depends(get_db)):
     """Sync in the background; follow it with GET /api/photos/tasks/{task_id}"""
     try:
-        check_sync(db, request.sources, request.targets)
+        check_sync(db, request.sources, request.targets, request.favorites_only)
     except CatalogError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -280,7 +459,8 @@ def sync_run(request: SyncRequest, db: Session = Depends(get_db)):
         from database import SessionLocal
         session = SessionLocal()
         try:
-            return sync_disks(session, request.sources, request.targets, task, request.conflicts)
+            return sync_disks(session, request.sources, request.targets, task, request.conflicts,
+                              request.favorites_only)
         finally:
             session.close()
 
@@ -431,6 +611,152 @@ def apply_videos():
 
     task_id = task_queue.enqueue("Put the reduced videos on the disks", run)
     return {"task_id": task_id}
+
+
+# --- Freeing space: identical copies inside a disk, and emptying the trash ---
+
+@router.get("/duplicates")
+def get_duplicates(volume: str, path: str = "", db: Session = Depends(get_db)):
+    """The groups of folders of a disk holding the same files, the largest space first"""
+    try:
+        groups = catalog_cleanup.duplicate_groups(db, volume, path)
+    except CatalogError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"volume": volume, "groups": [asdict(g) for g in groups],
+            "extra": sum(g.extra for g in groups), "bytes": sum(g.bytes for g in groups)}
+
+
+class DuplicateChoice(BaseModel):
+    folders: list[str]   # a group, as listed
+    keep: str            # the folder that keeps the files
+    favorites: bool = False   # also mark them as favorites (the other folder was a selection of the best)
+
+
+class DuplicatesRequest(BaseModel):
+    volume: str
+    choices: list[DuplicateChoice]
+
+
+@router.post("/duplicates/remove")
+def remove_duplicates(request: DuplicatesRequest):
+    """Move the extra identical copies to the trash of the disk, in the background (the disk must be connected)"""
+    for choice in request.choices:
+        if choice.keep not in choice.folders:
+            raise HTTPException(status_code=400, detail=f"«{choice.keep}» no es una de las carpetas del grupo")
+
+    def run(task=None):
+        from database import SessionLocal
+        session = SessionLocal()
+        try:
+            return catalog_cleanup.remove_duplicates(session, request.volume,
+                                                     [c.model_dump() for c in request.choices], task)
+        finally:
+            session.close()
+
+    task_id = task_queue.enqueue(f"Remove identical copies on {request.volume}", run)
+    return {"task_id": task_id}
+
+
+@router.get("/trash")
+def get_trash(db: Session = Depends(get_db)):
+    """What the trash folders of each disk hold, and what can be deleted for good now"""
+    return catalog_cleanup.trash_overview(db)
+
+
+class VolumeRequest(BaseModel):
+    volume: str
+
+
+@router.get("/gone")
+def get_gone(volume: str, db: Session = Depends(get_db)):
+    """What a disk had at the last scans and is no longer there (deleted by hand), by folder"""
+    try:
+        groups = catalog_cleanup.gone_groups(db, volume)
+    except CatalogError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"volume": volume, "groups": [asdict(g) for g in groups],
+            "files": sum(g.files for g in groups), "lost": sum(g.lost for g in groups)}
+
+
+class ForgetRequest(BaseModel):
+    volume: str
+    paths: list[str]   # groups, as listed
+
+
+@router.post("/gone/forget")
+def forget_gone(request: ForgetRequest, db: Session = Depends(get_db)):
+    """Forget in the catalog the files of these folders that are gone from the disk (deleted on purpose)"""
+    try:
+        return catalog_cleanup.forget_gone(db, request.volume, request.paths)
+    except CatalogError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/trash/empty")
+def empty_trash(request: VolumeRequest):
+    """Delete for good, in the background, what can go from the trash folders of a connected disk"""
+    def run(task=None):
+        from database import SessionLocal
+        session = SessionLocal()
+        try:
+            return catalog_cleanup.empty_trash(session, request.volume, task)
+        finally:
+            session.close()
+
+    task_id = task_queue.enqueue(f"Empty the trash of {request.volume}", run)
+    return {"task_id": task_id}
+
+
+# --- Rescuing what is left of damaged photos with no good copy ---
+
+@router.get("/rescue")
+def get_rescue(volume: str, path: str = "", recursive: bool = True, db: Session = Depends(get_db)):
+    """The damaged photos of a folder of a disk, with what was rescued of each, if it was tried"""
+    try:
+        items = photo_rescue.damaged_photos(db, volume, path, recursive)
+    except CatalogError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    counts = {}
+    for item in items:
+        counts[item.status or "untried"] = counts.get(item.status or "untried", 0) + 1
+    return {"volume": volume, "path": normalize_folder(path), "photos": [asdict(i) for i in items], "counts": counts,
+            "twins": sum(1 for i in items if i.twin)}
+
+
+@router.post("/rescue/run")
+def rescue_run(request: FolderRequest):
+    """Make, in the background, the rescued version of the damaged photos not tried yet (the disk is only read)"""
+    def run(task=None):
+        from database import SessionLocal
+        session = SessionLocal()
+        try:
+            return photo_rescue.rescue_folder(session, request.volume, request.path, request.recursive, task)
+        finally:
+            session.close()
+
+    task_id = task_queue.enqueue(f"Rescue damaged photos of {request.path or '/'} on {request.volume}", run)
+    return {"task_id": task_id}
+
+
+class ChooseRequest(BaseModel):
+    shas: list[str]     # of the damaged contents
+    keep: bool = True   # keep the rescued version (put on every disk), or leave it
+
+
+@router.post("/rescue/choose")
+def rescue_choose(request: ChooseRequest, db: Session = Depends(get_db)):
+    return {"changed": photo_rescue.choose(db, request.shas, request.keep)}
+
+
+@router.get("/rescue/file/{sha256}")
+def get_rescued(sha256: str, db: Session = Depends(get_db, scope="function")):
+    """The rescued version (on the PC) of the damaged photo with this content"""
+    if not SHA256_RE.fullmatch(sha256):
+        raise HTTPException(status_code=400, detail="Not a sha256")
+    row = db.query(VideoReduction).filter(VideoReduction.original_sha256 == sha256).first()
+    if row is None or row.kind != photo_rescue.RESCUE or not video_reduce.work_file(row).is_file():
+        raise HTTPException(status_code=404, detail="No rescued version of this photo on the PC")
+    return FileResponse(video_reduce.work_file(row))
 
 
 class RenameRequest(BaseModel):

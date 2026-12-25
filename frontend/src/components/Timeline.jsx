@@ -66,7 +66,12 @@ function dateMarks(photos) {
 
 // Scrubber over the whole list: every photo gets the same width. Click or drag to jump;
 // the photo under the pointer is previewed and opened on release.
-function Timeline({ photos, currentIndex, sortMode, onSortChange, windowStart, windowSize, onSeek }) {
+const projectThumb = (photo) => photosAPI.getFile(photo.id, true, false, photo.phash);
+
+// `thumbSrc`: where a photo's thumbnail is (the archive review passes the catalog's)
+function Timeline({
+  photos, currentIndex, sortMode, onSortChange, windowStart, windowSize, onSeek, thumbSrc = projectThumb
+}) {
   const trackRef = useRef(null);
   const [trackWidth, setTrackWidth] = useState(0);
   const [hoverIndex, setHoverIndex] = useState(null);
@@ -203,7 +208,7 @@ function Timeline({ photos, currentIndex, sortMode, onSortChange, windowStart, w
           >
             {/* Without a thumbnail this would download the full original on every hover */}
             {previewPhoto.has_thumb && (
-              <img src={photosAPI.getFile(previewPhoto.id, true, false, previewPhoto.phash)} alt="" />
+              <img src={thumbSrc(previewPhoto)} alt="" />
             )}
             <strong>{formatDay(previewPhoto.date_taken)}</strong>
             <span>{previewPhoto.filename}</span>

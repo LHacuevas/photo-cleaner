@@ -469,3 +469,32 @@ def test_sync_api_plans_and_runs_in_the_background(client, db, three_connected):
     task = task_queue.get_task(task_id)
     assert task.done.wait(20)
     assert task.result["targets"]["Disco C"]["copied"] == 3
+
+
+def test_a_small_disk_can_receive_only_the_favorites_in_the_same_folders(client, db, three_connected):
+    from database import Asset
+    disk_a, disk_b, disk_c = three_connected
+    three_layouts(disk_a, disk_b, disk_c)
+    scan_three(db, disk_a, disk_b, disk_c)
+    img_5 = db.query(Copy).filter(Copy.rel_path == "Fotos/Solo A/IMG_5.jpg").one()
+    db.query(Asset).filter(Asset.id == img_5.asset_id).update({"favorite": True})
+    db.commit()
+
+    plans = catalog_sync.plan_sync(db, ALL, "Disco C", favorites_only=True)
+    assert [a.target_path for p in plans for a in p.actions] == ["Fotos/Solo A/IMG_5.jpg"]
+    # IMG_8, and IMG_1 in its two versions (A's original, B's recompressed one)
+    assert sum(p.skipped[catalog_sync.NOT_FAVORITE] for p in plans) == 3
+    assert [f for p in plans for f in p.new_folders] == ["Fotos/Solo A"]
+
+    plan = client.post("/api/catalog/sync/plan", json={"sources": ALL, "targets": ["Disco A", "Disco C"],
+                                                         "favorites_only": ["Disco C"]}).json()
+    assert {p["target"]: (p["files"], p["favorites_only"]) for p in plan["plans"]} == {
+        "Disco A": (1, False), "Disco C": (1, True)}
+    bad = client.post("/api/catalog/sync/plan", json={"sources": ALL, "targets": ["Disco A"],
+                                                        "favorites_only": ["Disco C"]})
+    assert bad.status_code == 400
+
+    result = catalog_sync.sync_disks(db, ALL, ["Disco A", "Disco C"], favorites_only=["Disco C"])
+    assert {name: t["copied"] for name, t in result["targets"].items()} == {"Disco A": 1, "Disco C": 1}
+    assert (disk_c / "Fotos" / "Solo A" / "IMG_5.jpg").is_file()
+    assert not (disk_c / "Fotos" / "Solo B").exists()

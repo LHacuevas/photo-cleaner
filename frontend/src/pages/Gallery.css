@@ -94,12 +94,36 @@
   touch-action: none;
 }
 
+/* Archive review: the "Subfolders" switch among the header buttons */
+.gallery-actions .archive-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* No box of its own: the stage stays the grid cell beside the info panel */
+.viewer-media {
+  display: contents;
+}
+
+.viewer-media.is-discarded .main-photo {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
 .main-photo-stage.is-zoomed {
   cursor: grab;
 }
 
 .main-photo-stage.is-panning {
   cursor: grabbing;
+}
+
+.main-photo-stage.loupe-on {
+  cursor: crosshair;
 }
 
 .main-photo {
@@ -432,6 +456,27 @@
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
 }
 
+/* Archive review: discarded (goes to the trash when the changes are applied) and videos */
+.thumbnail.discarded img {
+  opacity: 0.3;
+  filter: grayscale(1);
+}
+
+.thumbnail.discarded::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top right, transparent calc(50% - 1px), #ef4444 50%, transparent calc(50% + 1px));
+}
+
+.video-badge {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  color: white;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.8));
+}
+
 .selection-badge {
   position: absolute;
   top: 50%;
@@ -649,6 +694,13 @@
 
 .gallery-filter-bar .btn:first-of-type {
   margin-left: auto;
+}
+
+/* "Continuing where you left off" (same layout as the filter bar) */
+.gallery-filter-bar.gallery-resume-bar {
+  background: rgba(59, 130, 246, 0.12);
+  border-bottom-color: rgba(59, 130, 246, 0.35);
+  color: #93c5fd;
 }
 
 .gallery-filter-bar select {

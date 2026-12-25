@@ -170,6 +170,14 @@ class Asset(Base):
     phash = Column(String, index=True)
     dhash = Column(String)
 
+    # The user's marks: on the content, so they hold for every copy on every disk
+    favorite = Column(Boolean, nullable=False, default=False, server_default="0", index=True)
+    favorite_at = Column(DateTime)
+    favorites_reviewed_at = Column(DateTime)  # looked at in search of favorites (its folder was marked)
+    # Not wanted: moved to `_papelera/` on every disk when the changes are applied
+    discarded = Column(Boolean, nullable=False, default=False, server_default="0", index=True)
+    discarded_at = Column(DateTime)
+
     created_at = Column(DateTime, default=utcnow)
 
     copies = relationship("Copy", back_populates="asset")
@@ -240,9 +248,14 @@ class VideoReduction(Base):
     keeps one of the two. Once accepted, the reduced file replaces the original on every disk
     (the original goes to `_originales_reemplazados/`), registered as the 'reducida' variant of
     the same asset: comparisons and coverage take both for the same video.
+    Photos minimized from the folder viewer (the non-favorites, JPEG at most 3000 px) are kept here
+    too, with kind 'photo': they are applied on the disks the same way. And what could be rescued of
+    damaged photos, with kind 'rescue' (`codec` = method, `duration` = share of the picture that is sharp;
+    the damaged file goes to `_dañados/`). See utils/photo_rescue.py.
     """
     __tablename__ = "video_reductions"
 
+    kind = Column(String, nullable=False, default="video", server_default="video")  # video | photo | rescue
     id = Column(Integer, primary_key=True)
     original_sha256 = Column(String, nullable=False, unique=True)
     reduced_sha256 = Column(String, index=True)

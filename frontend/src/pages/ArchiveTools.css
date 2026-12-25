@@ -1,0 +1,194 @@
+/* Free space, Album and Rescue: pages built on the archive catalog */
+
+.tools-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.tools-section h2 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tools-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 0.75rem;
+}
+
+.tools-card {
+  border: 1px solid #2c2c2a;
+  border-radius: 8px;
+  padding: 0.8rem 1rem;
+  background: #1b1b1a;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.9rem;
+}
+
+.tools-card strong {
+  font-size: 1rem;
+}
+
+.tools-card .btn {
+  align-self: flex-start;
+}
+
+/* A group of folders holding the same files */
+.dup-group {
+  border: 1px solid #2c2c2a;
+  border-radius: 8px;
+  padding: 0.7rem 0.9rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem 1rem;
+  font-size: 0.88rem;
+}
+
+.dup-group.done {
+  opacity: 0.5;
+}
+
+.dup-folders {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.dup-folders label {
+  display: flex;
+  gap: 0.45rem;
+  align-items: baseline;
+  cursor: pointer;
+  word-break: break-all;
+}
+
+.dup-folders .keep {
+  color: #7bd88f;
+}
+
+.dup-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4rem;
+  text-align: right;
+}
+
+.dup-sample {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.dup-sample img {
+  width: 72px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 3px;
+  background: #111;
+}
+
+/* Filters of the album */
+.album-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: flex-end;
+  font-size: 0.85rem;
+}
+
+.album-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.album-filters .input {
+  min-width: 0;
+}
+
+.album-place {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.album-place .input {
+  width: 200px;
+}
+
+.album-export {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid #2c2c2a;
+  border-radius: 8px;
+  font-size: 0.88rem;
+}
+
+.album-export .input {
+  flex: 1;
+  min-width: 260px;
+}
+
+.tools-card-check {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: 18px;
+  height: 18px;
+  accent-color: #3b82f6;
+}
+
+.compare-card.is-unselected {
+  opacity: 0.45;
+}
+
+/* Rescue */
+.rescue-card.is-kept {
+  border-color: #3f9d5a;
+}
+
+.rescue-card.is-left {
+  opacity: 0.45;
+}
+
+.rescue-actions {
+  display: flex;
+  gap: 0.3rem;
+  justify-content: center;
+}
+
+.rescue-actions .archive-chip.active.keep {
+  border-color: #3f9d5a;
+}
+
+.rescue-actions .archive-chip.active.leave {
+  border-color: #b44;
+}
+
+.rescue-twin {
+  font-size: 0.75rem;
+  color: #e0a84a;
+}
+
+@media (max-width: 640px) {
+  .dup-group {
+    grid-template-columns: 1fr;
+  }
+
+  .dup-side {
+    align-items: flex-start;
+    text-align: left;
+  }
+}

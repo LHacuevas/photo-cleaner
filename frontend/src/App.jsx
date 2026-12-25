@@ -6,6 +6,11 @@ import Compare from './pages/Compare';
 import Archive from './pages/Archive';
 import ArchiveCompare from './pages/ArchiveCompare';
 import ArchiveVideos from './pages/ArchiveVideos';
+import ArchiveFolder from './pages/ArchiveFolder';
+import ArchiveCleanup from './pages/ArchiveCleanup';
+import ArchiveFavorites from './pages/ArchiveFavorites';
+import ArchiveRescue from './pages/ArchiveRescue';
+import ArchiveReview, { ArchiveSimilar } from './pages/ArchiveReview';
 import ErrorBoundary from './components/ErrorBoundary';
 import KeyboardShortcuts from './components/KeyboardShortcuts';
 import { ToastProvider } from './components/Toast';
@@ -28,6 +33,12 @@ function App() {
               <Route path="/archive" element={<Archive />} />
               <Route path="/archive/compare" element={<ArchiveCompare />} />
               <Route path="/archive/videos" element={<ArchiveVideos />} />
+              <Route path="/archive/folder" element={<ArchiveFolder />} />
+              <Route path="/archive/cleanup" element={<ArchiveCleanup />} />
+              <Route path="/archive/favorites" element={<ArchiveFavorites />} />
+              <Route path="/archive/rescue" element={<ArchiveRescue />} />
+              <Route path="/archive/review" element={<ArchiveReview />} />
+              <Route path="/archive/similar" element={<ArchiveSimilar />} />
               <Route
                 path="/map/:folderId"
                 element={(
