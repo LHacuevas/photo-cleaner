@@ -3,7 +3,11 @@ Freeing space without losing anything: identical copies inside a disk go to its 
 is emptied only of what is safe to delete (a copy still in use on the disk, or a decision applied everywhere).
 """
 
+import os
+import stat
 from pathlib import Path
+
+import pytest
 
 from conftest import make_scene
 from database import Asset, Copy
@@ -87,6 +91,10 @@ def test_the_trash_keeps_what_another_disk_still_uses_and_what_it_does_not_know(
     items = {Path(i.rel_path).name: i for i in catalog_cleanup.trash_items(db)}
     assert {name: (i.state, i.waiting_on) for name, i in items.items()} == {
         "IMG_2.jpg": ("waiting", ["Disco B"]), "IMG_3.jpg": ("waiting", ["Disco B"]), "a mano.jpg": ("unknown", [])}
+    # A large trash is looked up reading every copy once: the same answer
+    with monkeypatch.context() as large:
+        large.setattr(catalog_cleanup, 'SCAN_FROM', 0)
+        assert {Path(i.rel_path).name: i for i in catalog_cleanup.trash_items(db)} == items
     result = catalog_cleanup.empty_trash(db, "Disco A")
     assert (result["deleted"], result["kept"]) == (0, 3)
 
@@ -101,6 +109,40 @@ def test_the_trash_keeps_what_another_disk_still_uses_and_what_it_does_not_know(
     assert (disk_a / "_papelera" / "a mano.jpg").is_file()
     assert not (disk_a / "_originales_reemplazados").exists()
     assert catalog.coverage(db, ["Disco A", "Disco B"]).complete
+
+
+def test_a_read_only_file_is_deleted_and_keeps_its_mark_if_it_cannot_be(tmp_path, monkeypatch):
+    path = tmp_path / "foto.jpg"
+    path.write_bytes(b"x")
+    path.chmod(stat.S_IREAD)
+    remove = os.remove
+
+    def denied(target):
+        raise PermissionError(13, "Acceso denegado")
+
+    monkeypatch.setattr(os, 'remove', denied)   # in use, or no permission: the read-only mark was not the reason
+    with pytest.raises(PermissionError):
+        catalog_cleanup._delete(path)
+    assert path.is_file() and not path.stat().st_mode & stat.S_IWRITE
+    monkeypatch.setattr(os, 'remove', remove)
+    catalog_cleanup._delete(path)
+    assert not path.exists()
+
+
+def test_emptying_the_trash_deletes_read_only_files_but_only_the_safe_ones(db, disks):  # noqa: F811 (fixture)
+    disk_a, _ = disks
+    duplicated_disk(disk_a)
+    (disk_a / "_papelera").mkdir()
+    unknown, repeated = disk_a / "_papelera" / "a mano.jpg", disk_a / "_papelera" / "IMG_1.jpg"
+    make_scene(200).save(unknown)
+    _copy_file(disk_a / "Viajes" / "Paris" / "IMG_1.jpg", repeated)
+    unknown.chmod(stat.S_IREAD)
+    repeated.chmod(stat.S_IREAD)
+    catalog.scan(db, disk_a, name="Disco A")
+    result = catalog_cleanup.empty_trash(db, "Disco A")
+    assert (result["deleted"], result["kept"], result["error_count"]) == (1, 1, 0)
+    assert not repeated.exists() and unknown.is_file() and not unknown.stat().st_mode & stat.S_IWRITE
+    unknown.chmod(stat.S_IWRITE)
 
 
 def test_a_replaced_original_waits_until_its_reduced_version_is_on_two_disks(db, disks):  # noqa: F811 (fixture)

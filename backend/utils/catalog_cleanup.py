@@ -18,6 +18,7 @@ Freeing space on the disks without losing anything: identical copies inside one 
 
 import os
 import re
+import stat
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,6 +35,7 @@ from utils.catalog_runs import OK as RUN_OK
 from utils.catalog_sync import CopyError, _close_abandoned_runs, _copy_lock, _move_aside, _resolve
 
 IN_CHUNK = 900
+SCAN_FROM = 5000   # looking up more contents than this one by one is slower than reading every copy once
 SAMPLE = 6
 
 # Folder names that say "a copy of something kept elsewhere": the other folder is suggested to keep the files
@@ -228,30 +230,49 @@ class TrashItem:
     few_copies: bool = False   # an original whose reduced version is not yet on MIN_COPIES disks
 
 
+def _readable_copies(db: Session, shas: set):
+    """(sha256, rel_path, size, volume_id) of every readable copy, on any disk, of these contents"""
+    query = db.query(Copy.sha256, Copy.rel_path, Copy.size, Copy.volume_id, Copy.status)
+    if len(shas) > SCAN_FROM:
+        yield from (row[:4] for row in query.filter(Copy.status == OK) if row[0] in shas)
+        return
+    wanted = list(shas)
+    for start in range(0, len(wanted), IN_CHUNK):
+        # The status is checked here: in the query, SQLite would go through every "ok" copy by its index
+        yield from (row[:4] for row in query.filter(Copy.sha256.in_(wanted[start:start + IN_CHUNK])) if row[4] == OK)
+
+
 def _in_use_on(db: Session, shas: set) -> dict:
     """{sha256: names of the disks where that content is in use}"""
+    names = dict(db.query(Volume.id, Volume.name))
     found = defaultdict(set)
-    shas = list(shas)
-    for start in range(0, len(shas), IN_CHUNK):
-        for sha, rel_path, status, size, volume in (
-                db.query(Copy.sha256, Copy.rel_path, Copy.status, Copy.size, Volume.name)
-                .join(Volume, Copy.volume_id == Volume.id).filter(Copy.sha256.in_(shas[start:start + IN_CHUNK]))):
-            if status == OK and size and not is_aside(rel_path):
-                found[sha].add(volume)
+    for sha, rel_path, size, volume_id in _readable_copies(db, shas):
+        if size and not is_aside(rel_path):
+            found[sha].add(names[volume_id])
     return found
+
+
+def _trash_rows(db: Session, names: Optional[list]) -> list:
+    """(disk, rel_path, size, sha256, asset_id) of the files in the trash folders of the disks"""
+    rows = []
+    for volume_id, name in db.query(Volume.id, Volume.name).order_by(Volume.id).all():
+        if names is not None and name not in names:
+            continue
+        for folder in TRASH_DIRS:   # a range of the (volume_id, rel_path) index; "0" is the character after "/"
+            rows += [(name, *row) for row in
+                     db.query(Copy.rel_path, Copy.size, Copy.sha256, Copy.asset_id)
+                     .filter(Copy.volume_id == volume_id, Copy.status == OK,
+                             Copy.rel_path >= f"{folder}/", Copy.rel_path < f"{folder}0")]
+    return rows
 
 
 def trash_items(db: Session, names: Optional[list] = None) -> list:
     """Every file in the trash folders of the disks (only `names`, if given), with whether it can go"""
     from utils.video_reduce import ACCEPTED, DISCARDED   # it imports catalog_sync, as this module does
-    rows = [(copy, volume) for copy, volume in
-            db.query(Copy, Volume).join(Volume, Copy.volume_id == Volume.id)
-            .filter(Copy.rel_path.like(f"{ASIDE_TRASH}/%") | Copy.rel_path.like(f"{ASIDE_ORIGINALS}/%"))
-            if copy.status == OK and copy.rel_path.partition('/')[0] in TRASH_DIRS
-            and (names is None or volume.name in names)]
+    rows = _trash_rows(db, names)
     if not rows:
         return []
-    shas = {copy.sha256 for copy, _ in rows if copy.sha256}
+    shas = {sha for _, _, _, sha, _ in rows if sha}
     reductions = {r.original_sha256: r for r in db.query(VideoReduction)
                   .filter(VideoReduction.status.in_((ACCEPTED, DISCARDED)))}
     # The versions of what the user threw away (each content: the original and its reduced file):
@@ -270,20 +291,20 @@ def trash_items(db: Session, names: Optional[list] = None) -> list:
     used = _in_use_on(db, related)
 
     items = []
-    for copy, volume in rows:
-        sha, where = copy.sha256, copy.rel_path.partition('/')[0]
-        item = TrashItem(volume.name, copy.rel_path, copy.size or 0, sha, UNKNOWN)
+    for name, rel_path, size, sha, asset_id in rows:
+        where = rel_path.partition('/')[0]
+        item = TrashItem(name, rel_path, size or 0, sha, UNKNOWN)
         row = reductions.get(sha)
-        if sha and volume.name in used.get(sha, ()):
+        if sha and name in used.get(sha, ()):
             item.state = DUPLICATE   # the same content is still in use on this disk
         elif where == ASIDE_ORIGINALS and row is not None and row.status == ACCEPTED and row.reduced_sha256 \
-                and volume.name in used.get(row.reduced_sha256, ()):
+                and name in used.get(row.reduced_sha256, ()):
             item.waiting_on = sorted(used.get(sha, ()))   # disks where the original is not yet replaced
             item.few_copies = len(used[row.reduced_sha256]) < MIN_COPIES
             item.state = WAITING if item.waiting_on or item.few_copies else DONE_EVERYWHERE
-        elif where == ASIDE_TRASH and (copy.asset_id in discarded or sha in thrown):
-            versions = discarded.get(copy.asset_id) or thrown[sha]
-            item.waiting_on = sorted({name for s in versions for name in used.get(s, ())})
+        elif where == ASIDE_TRASH and (asset_id in discarded or sha in thrown):
+            versions = discarded.get(asset_id) or thrown[sha]
+            item.waiting_on = sorted({disk for s in versions for disk in used.get(s, ())})
             item.state = WAITING if item.waiting_on else DONE_EVERYWHERE
         items.append(item)
     return items
@@ -315,6 +336,22 @@ def trash_overview(db: Session) -> dict:
     return {name: entry for name, entry in result.items() if entry['files']}
 
 
+def _delete(path: Path) -> None:
+    """Delete a file, also when it is marked read-only (Windows refuses those); if it still fails, the mark goes back"""
+    try:
+        os.remove(path)
+    except PermissionError:
+        mode = path.stat().st_mode
+        if mode & stat.S_IWRITE:   # not read-only: a real permission problem, or a file in use
+            raise
+        os.chmod(path, mode | stat.S_IWRITE)
+        try:
+            os.remove(path)
+        except OSError:
+            os.chmod(path, mode)
+            raise
+
+
 def empty_trash(db: Session, name: str, task=None) -> dict:
     """
     Delete for good, on a connected disk, what its trash folders hold that can go (see trash_items).
@@ -344,7 +381,7 @@ def empty_trash(db: Session, name: str, task=None) -> dict:
                     raise CopyError("ya no es el archivo que se catalogó: vuelve a escanear el disco")
                 if item.state == DUPLICATE and not any(_same_file(root, p, s) for p, s in in_use_here[item.sha256]):
                     raise CopyError("la otra copia de este disco ya no está: no se borra")
-                os.remove(_resolve(root, item.rel_path))
+                _delete(_resolve(root, item.rel_path))
                 db.query(Copy).filter(Copy.volume_id == volume.id, Copy.rel_path == item.rel_path).delete()
                 db.commit()
                 folders.add(_folder(item.rel_path))
@@ -386,12 +423,10 @@ class GoneGroup:
 def _gone_rows(db: Session, volume: Volume) -> tuple[list, set]:
     """(gone copies, folders that still hold something, with all their parents)"""
     from utils.catalog import MISSING
-    gone, alive = [], set()
-    for copy in db.query(Copy).filter(Copy.volume_id == volume.id):
-        folder = _folder(copy.rel_path)
-        if copy.status == MISSING:
-            gone.append(copy)
-            continue
+    gone = db.query(Copy).filter(Copy.volume_id == volume.id, Copy.status == MISSING).all()
+    alive = set()
+    for (rel_path,) in db.query(Copy.rel_path).filter(Copy.volume_id == volume.id, Copy.status != MISSING):
+        folder = _folder(rel_path)
         while folder not in alive:
             alive.add(folder)
             if not folder:
@@ -415,12 +450,8 @@ def gone_groups(db: Session, name: str) -> list:
     gone, alive = _gone_rows(db, volume)
     if not gone:
         return []
-    still_there = set()   # contents with a copy on some disk (in use or set aside)
-    shas = list({c.sha256 for c in gone if c.sha256})
-    for start in range(0, len(shas), IN_CHUNK):
-        for sha, status in db.query(Copy.sha256, Copy.status).filter(Copy.sha256.in_(shas[start:start + IN_CHUNK])):
-            if status == OK:
-                still_there.add(sha)
+    # contents with a copy on some disk (in use or set aside)
+    still_there = {sha for sha, _, _, _ in _readable_copies(db, {c.sha256 for c in gone if c.sha256})}
     kinds = dict(db.query(Asset.id, Asset.kind).filter(Asset.id.in_({c.asset_id for c in gone if c.asset_id})))
     groups = {}
     for copy in gone:

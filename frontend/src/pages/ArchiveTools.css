@@ -192,3 +192,23 @@
     text-align: left;
   }
 }
+
+.archive-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.archive-loading .spinner {
+  width: 20px;
+  height: 20px;
+  border-width: 2px;
+}
+
+.trash-reasons {
+  margin: 0.3rem 0 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
