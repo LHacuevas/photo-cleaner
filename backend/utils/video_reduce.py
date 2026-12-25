@@ -263,7 +263,7 @@ def reduce_videos(db: Session, name: str, folder: str = '', shas: Optional[list]
                         video_thumbnail(source, candidate.sha256)
             except (ReduceError, OSError) as e:
                 row.status, row.error = FAILED, str(e)[:1000]
-                logger.warning("Could not reduce %s: %s", candidate.rel_path, e)
+                logger.warning("No se ha podido reducir %s: %s", candidate.rel_path, e)
             finally:
                 temp.unlink(missing_ok=True)
             counts[row.status] += 1
@@ -312,7 +312,7 @@ def reencode(db: Session, task=None) -> dict:
                 counts['redone'] += 1
             except (ReduceError, OSError) as e:
                 counts['failed'] += 1
-                logger.warning("Could not reduce %s again: %s", row.rel_path, e)
+                logger.warning("No se ha podido volver a reducir %s: %s", row.rel_path, e)
             finally:
                 temp.unlink(missing_ok=True)
             db.commit()
@@ -473,14 +473,18 @@ def _discarded_in_use(db: Session) -> list:
             if copy.status == OK and not is_aside(copy.rel_path)]
 
 
-def pending_work(db: Session, roots: dict, names: Optional[list] = None) -> list:
+def pending_work(db: Session, roots: dict, names: Optional[list] = None, only_discarded: Optional[set] = None) -> list:
     """
     (reduction or None, copy, volume) still to do on the connected disks (only `names`, if given): reduced
-    videos and photos to put in place of their originals, and deleted or discarded contents to the trash
+    videos and photos to put in place of their originals, and deleted or discarded contents to the trash.
+    With `only_discarded` (asset ids), just those discarded contents: every other decision is left for later.
     """
     def wanted(volume: Volume) -> bool:
         return volume.serial in roots and (names is None or volume.name in names)
 
+    if only_discarded is not None:
+        return [(None, copy, volume) for copy, volume in _discarded_in_use(db)
+                if wanted(volume) and copy.asset_id in only_discarded]
     discarded = {asset_id for (asset_id,) in db.query(Asset.id).filter(Asset.discarded.is_(True))}
     work = []
     for row in db.query(VideoReduction).filter(VideoReduction.status.in_((ACCEPTED, DISCARDED))):
@@ -491,15 +495,15 @@ def pending_work(db: Session, roots: dict, names: Optional[list] = None) -> list
     return work
 
 
-def apply_reductions(db: Session, task=None, names: Optional[list] = None) -> dict:
+def apply_reductions(db: Session, task=None, names: Optional[list] = None, only_discarded: Optional[set] = None) -> dict:
     """
     On the connected disks (only `names`, if given): put every accepted reduced video or photo in place
-    of its original, and move what the user deleted or discarded to `_papelera/`
+    of its original, and move what the user deleted or discarded to `_papelera/` (see pending_work)
     """
     if not _copy_lock.acquire(blocking=False):
         raise CatalogError("Hay una copia en marcha: espera a que termine")
     roots = connected_roots(refresh=True)
-    work = pending_work(db, roots, names)
+    work = pending_work(db, roots, names, only_discarded)
     run_id = start_run(db, 'reducir', sorted({volume.name for _, _, volume in work}), None)
     result = {'replaced': 0, 'saved_bytes': 0, 'trashed': 0, 'trashed_bytes': 0, 'errors': [], 'cancelled': False}
     try:

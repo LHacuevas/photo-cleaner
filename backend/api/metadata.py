@@ -41,7 +41,7 @@ def _parse_date_filter(value: str, field: str) -> tuple[datetime, bool]:
     try:
         return datetime.fromisoformat(value), False
     except ValueError:
-        raise HTTPException(status_code=400, detail=f"Invalid {field}: use YYYY-MM-DD or an ISO datetime")
+        raise HTTPException(status_code=400, detail=f"{field} no es válido: usa AAAA-MM-DD o una fecha y hora ISO")
 
 
 @router.post("/search")
@@ -131,7 +131,7 @@ def search_photos(filters: MetadataFilter, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error searching photos: {e}")
+        logger.error(f"Error al buscar fotos: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -165,7 +165,7 @@ def get_camera_list(folder_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error getting camera list: {e}")
+        logger.error(f"Error al leer la lista de cámaras: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -193,7 +193,7 @@ def get_date_range(folder_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error getting date range: {e}")
+        logger.error(f"Error al leer el intervalo de fechas: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -238,7 +238,7 @@ def get_metadata_stats(folder_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error getting metadata stats: {e}")
+        logger.error(f"Error al leer los datos de los metadatos: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -285,7 +285,7 @@ def get_photos_by_month(folder_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error grouping photos by month: {e}")
+        logger.error(f"Error al agrupar las fotos por mes: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -321,5 +321,5 @@ def get_gps_locations(folder_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error getting GPS locations: {e}")
+        logger.error(f"Error al leer las ubicaciones GPS: {e}")
         raise HTTPException(status_code=500, detail=str(e))

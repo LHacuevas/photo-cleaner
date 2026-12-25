@@ -14,7 +14,7 @@ import './ArchiveCompare.css';
 import './ArchiveFolder.css';
 
 function shortDate(value) {
-  return value ? new Date(value).toLocaleDateString() : '';
+  return value ? new Date(value).toLocaleDateString('es-ES') : '';
 }
 
 function size(bytes) {
@@ -44,9 +44,9 @@ function StarButton({ file, onToggle, size: iconSize = 18 }) {
         e.stopPropagation();
         onToggle(file);
       }}
-      title={file.favorite ? 'Favorite (on every disk). Click to unmark.' : 'Mark as favorite (on every disk)'}
+      title={file.favorite ? 'Favorita (en todos los discos). Haz clic para desmarcarla.' : 'Marcar como favorita (en todos los discos)'}
       aria-pressed={file.favorite}
-      aria-label={file.favorite ? 'Unmark favorite' : 'Mark as favorite'}
+      aria-label={file.favorite ? 'Desmarcar favorita' : 'Marcar como favorita'}
     >
       <Star size={iconSize} fill={file.favorite ? 'currentColor' : 'none'} />
     </button>
@@ -63,10 +63,10 @@ function DiscardButton({ file, onToggle, size: iconSize = 18 }) {
         onToggle(file);
       }}
       title={file.discarded
-        ? 'Discarded: it goes to the trash of every disk when the changes are applied. Click to keep it.'
-        : 'Discard (to the trash of every disk when the changes are applied)'}
+        ? 'Descartada: va a la papelera de cada disco al aplicar los cambios. Haz clic para quedártela.'
+        : 'Descartar (a la papelera de cada disco al aplicar los cambios)'}
       aria-pressed={file.discarded}
-      aria-label={file.discarded ? 'Keep it' : 'Discard'}
+      aria-label={file.discarded ? 'Quedármela' : 'Descartar'}
     >
       {file.discarded ? <Undo2 size={iconSize} /> : <Trash2 size={iconSize} />}
     </button>
@@ -77,14 +77,14 @@ function Badges({ file }) {
   return (
     <>
       {file.kind === 'video' && <span className="compare-video-badge"><PlayCircle size={16} /></span>}
-      {file.discarded && <span className="folder-badge discarded">to the trash</span>}
+      {file.discarded && <span className="folder-badge discarded">a la papelera</span>}
       {!file.discarded && file.reduced && (
         <span className="folder-badge reduced" title={{
-          applied: 'This file is the smaller version',
-          rescued: 'What could be rescued of a damaged photo (the damaged file is kept in _dañados)',
-        }[file.reduced] || 'Minimized: the smaller version goes to the disks when the changes are applied'}
+          applied: 'Este archivo es la versión más pequeña',
+          rescued: 'Lo que se ha podido rescatar de una foto dañada (el archivo dañado se guarda en _dañados)',
+        }[file.reduced] || 'Minimizada: la versión más pequeña llega a los discos al aplicar los cambios'}
         >
-          {{ applied: 'smaller', rescued: 'rescued' }[file.reduced] || 'to minimize'}
+          {{ applied: 'reducida', rescued: 'rescatada' }[file.reduced] || 'por minimizar'}
         </span>
       )}
     </>
@@ -127,34 +127,34 @@ function Viewer({ files, index, volume, connected, onMove, onClose, onFavorite, 
         <StarButton file={file} onToggle={onFavorite} size={22} />
         <DiscardButton file={file} onToggle={onDiscard} size={22} />
         <span className="folder-viewer-path" title={file.rel_path}>
-          {file.discarded && <span className="dialog-warn-text">[to the trash] </span>}
+          {file.discarded && <span className="dialog-warn-text">[a la papelera] </span>}
           {file.rel_path}
         </span>
         <span className="archive-muted">
           {index + 1} / {files.length} · {shortDate(file.date_taken)} {file.size ? `· ${formatFileSize(file.size)}` : ''}
-          {file.similar > 0 && ' · looks like the ones beside it'}
-          {useThumb && (connected ? ' · thumbnail (format the browser cannot show)' : ` · thumbnail: connect «${volume}» to see it full size`)}
+          {file.similar > 0 && ' · se parece a las de al lado'}
+          {useThumb && (connected ? ' · miniatura (el navegador no puede mostrar este formato)' : ` · miniatura: conecta «${volume}» para verla a tamaño completo`)}
         </span>
-        <OpenInExplorer volume={volume} path={file.rel_path} connected={connected} label="Show in folder" />
-        <button type="button" className="archive-chip" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        <OpenInExplorer volume={volume} path={file.rel_path} connected={connected} label="Mostrar en la carpeta" />
+        <button type="button" className="archive-chip" onClick={onClose} aria-label="Cerrar"><X size={18} /></button>
       </div>
-      <button type="button" className="folder-viewer-nav prev" onClick={(e) => { e.stopPropagation(); onMove(-1); }} aria-label="Previous">
+      <button type="button" className="folder-viewer-nav prev" onClick={(e) => { e.stopPropagation(); onMove(-1); }} aria-label="Anterior">
         <ChevronLeft size={36} />
       </button>
       <div className={`folder-viewer-frame${file.discarded ? ' is-discarded' : ''}`} onClick={(e) => e.stopPropagation()}>
         {failed ? (
-          <span className="archive-muted"><ImageOff size={48} /><br />No picture</span>
+          <span className="archive-muted"><ImageOff size={48} /><br />Sin imagen</span>
         ) : video && !useThumb ? (
           <video src={src} poster={thumb} controls autoPlay preload="metadata" onError={() => setUseThumb(true)} />
         ) : (
           <img src={src} alt={file.rel_path} onError={() => (useThumb ? setFailed(true) : setUseThumb(true))} />
         )}
       </div>
-      <button type="button" className="folder-viewer-nav next" onClick={(e) => { e.stopPropagation(); onMove(1); }} aria-label="Next">
+      <button type="button" className="folder-viewer-nav next" onClick={(e) => { e.stopPropagation(); onMove(1); }} aria-label="Siguiente">
         <ChevronRight size={36} />
       </button>
       <div className="folder-viewer-help archive-muted">
-        F: favorite · D: discard (or keep again) · ← →: previous / next · Esc: close
+        F: favorita · D: descartar (o quedármela otra vez) · ← →: anterior / siguiente · Esc: cerrar
       </div>
     </div>
   );
@@ -171,13 +171,13 @@ export function PendingChanges({ changes, applying, progress, onApply }) {
     <div className="folder-changes">
       <HardDriveDownload size={18} />
       <span>
-        Not yet on the disks:{' '}
+        Aún no está en los discos:{' '}
         {disks.map(([name, c]) => (
           <span key={name} className={c.connected ? '' : 'archive-muted'}>
-            {name}{c.connected ? '' : ' (not connected)'}: {[
-              c.reduce ? `${c.reduce.toLocaleString()} smaller (saves ${size(c.saves)})` : null,
-              c.trash ? `${c.trash.toLocaleString()} to the trash` : null,
-              c.rescue ? `${c.rescue.toLocaleString()} rescued in place of the damaged ones` : null,
+            {name}{c.connected ? '' : ' (sin conectar)'}: {[
+              c.reduce ? `${c.reduce.toLocaleString()} más pequeñas (ahorra ${size(c.saves)})` : null,
+              c.trash ? `${c.trash.toLocaleString()} a la papelera` : null,
+              c.rescue ? `${c.rescue.toLocaleString()} rescatadas en lugar de las dañadas` : null,
             ].filter(Boolean).join(', ')}
             {'; '}
           </span>
@@ -188,9 +188,9 @@ export function PendingChanges({ changes, applying, progress, onApply }) {
         className="btn btn-secondary"
         disabled={!connected || applying}
         onClick={onApply}
-        title="On the connected disks: the smaller versions take the place of the originals (moved to _originales_reemplazados), the rescued photos take the place of the damaged ones (moved to _dañados) and the discarded files go to _papelera. Unplugged disks get it later (Sync disks does it too)."
+        title="En los discos conectados: las versiones pequeñas ocupan el sitio de los originales (que se mueven a _originales_reemplazados), las fotos rescatadas ocupan el de las dañadas (que se mueven a _dañados) y los archivos descartados van a _papelera. Los discos sin conectar se ponen al día después (Sincronizar discos también lo hace)."
       >
-        {applying ? `Applying… ${progress}%` : 'Apply on the connected disks'}
+        {applying ? `Aplicando… ${progress}%` : 'Aplicar en los discos conectados'}
       </button>
     </div>
   );
@@ -218,7 +218,7 @@ function ArchiveFolder() {
       const response = await catalogAPI.folderFiles(volume, path, recursive);
       setData(response.data);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot load the photos of this folder'));
+      toast.error(apiErrorMessage(error, 'No se pueden cargar las fotos de esta carpeta'));
     }
     catalogAPI.changes().then((response) => setChanges(response.data)).catch(() => setChanges(null));
   }, [volume, path, recursive, toast]);
@@ -241,11 +241,11 @@ function ArchiveFolder() {
   useEffect(() => {
     if (minimizeStatus === 'completed' && minimizeResult) {
       const r = minimizeResult;
-      toast.success(`${r.reduced} photos minimized (saves ${size(r.saved_bytes)})`
-        + (r.not_worth ? `, ${r.not_worth} not worth it` : '') + (r.failed ? `, ${r.failed} failed` : ''));
+      toast.success(`${r.reduced} fotos minimizadas (ahorra ${size(r.saved_bytes)})`
+        + (r.not_worth ? `, ${r.not_worth} no merecían la pena` : '') + (r.failed ? `, ${r.failed} han fallado` : ''));
       load();
     } else if (minimizeStatus === 'failed') {
-      toast.error(minimizeTask.error || 'Could not minimize the folder');
+      toast.error(minimizeTask.error || 'No se ha podido minimizar la carpeta');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [minimizeStatus, minimizeResult]);
@@ -255,16 +255,16 @@ function ArchiveFolder() {
   useEffect(() => {
     if (applyStatus === 'completed' && applyResult) {
       const r = applyResult;
-      const message = `On the disks: ${r.replaced} replaced by their smaller version (saves ${size(r.saved_bytes)}), `
-        + `${r.trashed} moved to the trash`;
+      const message = `En los discos: ${r.replaced} sustituidas por su versión más pequeña (ahorra ${size(r.saved_bytes)}), `
+        + `${r.trashed} movidas a la papelera`;
       if (r.error_count) {
-        toast.error(`${message}; ${r.error_count} failed: ${r.errors[0]?.path}: ${r.errors[0]?.error}`);
+        toast.error(`${message}; ${r.error_count} han fallado: ${r.errors[0]?.path}: ${r.errors[0]?.error}`);
       } else {
         toast.success(message);
       }
       load();
     } else if (applyStatus === 'failed') {
-      toast.error(applyTask.error || 'Could not apply the changes');
+      toast.error(applyTask.error || 'No se han podido aplicar los cambios');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applyStatus, applyResult]);
@@ -297,7 +297,7 @@ function ArchiveFolder() {
       await catalogAPI.setFavorites([file.asset_id], favorite);
     } catch (error) {
       patch(file.asset_id, before);
-      toast.error(apiErrorMessage(error, 'Cannot save the favorite'));
+      toast.error(apiErrorMessage(error, 'No se puede guardar la favorita'));
     }
   }, [toast]);
 
@@ -311,7 +311,7 @@ function ArchiveFolder() {
       await catalogAPI.discard([file.asset_id], value);
     } catch (error) {
       patch(file.asset_id, before);
-      toast.error(apiErrorMessage(error, 'Cannot save it'));
+      toast.error(apiErrorMessage(error, 'No se puede guardar'));
     }
   }, [toast]);
 
@@ -326,15 +326,15 @@ function ArchiveFolder() {
       if (value) {
         const next = (await catalogAPI.nextPendingFolder(volume, path)).data.path;
         if (next && next !== path) {
-          toast.success(`«${path.split('/').pop() || volume}» looked at. Next: ${next}`);
+          toast.success(`«${path.split('/').pop() || volume}» mirada. Siguiente: ${next}`);
           goTo(next);
           return;
         }
-        toast.success('Every folder of this disk has been looked at');
+        toast.success('Ya has mirado todas las carpetas de este disco');
       }
       await load();
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot save the review'));
+      toast.error(apiErrorMessage(error, 'No se puede guardar la revisión'));
     } finally {
       setBusy(false);
     }
@@ -344,32 +344,32 @@ function ArchiveFolder() {
     try {
       const preview = (await catalogAPI.minimizePreview(volume, path, recursive)).data;
       if (!preview.photos) {
-        toast.info('Nothing to minimize: every JPEG photo here is a favorite, discarded, small or already minimized');
+        toast.info('Nada que minimizar: todas las fotos JPEG de aquí son favoritas, están descartadas, son pequeñas o ya están minimizadas');
         return;
       }
       if (!window.confirm(
-        `Minimize ${preview.photos} photos that are not favorites (${size(preview.bytes)})?\n\n`
-        + `They are made smaller on the PC (at most ${preview.max_side} px, quality ${preview.quality}, `
-        + 'keeping date, GPS and EXIF). Nothing changes on the disks until you apply the changes: '
-        + 'then the smaller version takes the place of each original, on every disk, and the original '
-        + 'is moved to _originales_reemplazados (not deleted). Until then it can be undone.',
+        `¿Minimizar ${preview.photos} fotos que no son favoritas (${size(preview.bytes)})?\n\n`
+        + `Se hacen más pequeñas en el PC (como máximo ${preview.max_side} px, calidad ${preview.quality}, `
+        + 'conservando la fecha, el GPS y el EXIF). En los discos no cambia nada hasta que apliques los cambios: '
+        + 'entonces la versión pequeña ocupa el sitio de cada original, en todos los discos, y el original '
+        + 'se mueve a _originales_reemplazados (no se borra). Hasta entonces se puede deshacer.',
       )) {
         return;
       }
       const response = await catalogAPI.minimize(volume, path, recursive);
       minimizeTask.setTaskId(response.data.task_id);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot minimize the folder'));
+      toast.error(apiErrorMessage(error, 'No se puede minimizar la carpeta'));
     }
   };
 
   const unminimize = async () => {
     try {
       const { cancelled } = (await catalogAPI.unminimize(volume, path, recursive)).data;
-      toast.success(`Minimizing undone for ${cancelled} photos`);
+      toast.success(`Deshecho el minimizado de ${cancelled} fotos`);
       load();
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot undo the minimizing'));
+      toast.error(apiErrorMessage(error, 'No se puede deshacer el minimizado'));
     }
   };
 
@@ -378,7 +378,7 @@ function ArchiveFolder() {
       const response = await catalogAPI.applyChanges();
       applyTask.setTaskId(response.data.task_id);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot apply the changes'));
+      toast.error(apiErrorMessage(error, 'No se pueden aplicar los cambios'));
     }
   };
 
@@ -398,7 +398,7 @@ function ArchiveFolder() {
             type="button"
             className="btn btn-secondary archive-back"
             onClick={() => navigate(`/archive?disk=${encodeURIComponent(volume)}`)}
-            title="Back to the folders of the disk"
+            title="Volver a las carpetas del disco"
           >
             <ArrowLeft size={18} />
           </button>
@@ -413,27 +413,27 @@ function ArchiveFolder() {
             className="btn btn-secondary"
             onClick={() => navigate(archiveUrl('review', volume, path, recursive))}
             disabled={!all.length}
-            title="Photo by photo, as in a project: F favorite, D discard, ← →"
+            title="Foto a foto, como en un proyecto: F favorita, D descartar, ← →"
           >
-            <GalleryHorizontal size={18} /> Photo by photo
+            <GalleryHorizontal size={18} /> Foto a foto
           </button>
           <button
             type="button"
             className="btn btn-secondary"
             onClick={() => navigate(archiveUrl('similar', volume, path, recursive))}
             disabled={!all.some((f) => f.similar)}
-            title="Photos taken one after another that look alike, side by side: keep the best (like Find Duplicates)"
+            title="Fotos parecidas hechas seguidas, lado a lado: quédate con la mejor (como en Buscar duplicados)"
           >
-            <CopyIcon size={18} /> Similar
+            <CopyIcon size={18} /> Parecidas
           </button>
           {data?.next_pending && data.next_pending !== path && (
             <button
               type="button"
               className="btn btn-secondary"
               onClick={() => goTo(data.next_pending)}
-              title={`Next folder with photos not yet looked at: ${data.next_pending}`}
+              title={`Siguiente carpeta con fotos sin mirar: ${data.next_pending}`}
             >
-              Next folder to look at <ArrowRight size={18} />
+              Siguiente carpeta por mirar <ArrowRight size={18} />
             </button>
           )}
           {toMinimize > 0 ? (
@@ -441,9 +441,9 @@ function ArchiveFolder() {
               type="button"
               className="btn btn-secondary"
               onClick={unminimize}
-              title="Keep the originals: undo the minimizing of the photos not yet on any disk"
+              title="Conservar los originales: deshacer el minimizado de las fotos que aún no están en ningún disco"
             >
-              <Undo2 size={18} /> Undo minimize
+              <Undo2 size={18} /> Deshacer minimizado
             </button>
           ) : (
             <button
@@ -452,16 +452,16 @@ function ArchiveFolder() {
               onClick={minimize}
               disabled={!connected || minimizeTask.isRunning || !all.length}
               title={connected
-                ? 'Make the photos that are not favorites smaller (at most 3000 px), to replace the big ones on every disk'
-                : `Connect «${volume}»: the photos are read from it`}
+                ? 'Hacer más pequeñas las fotos que no son favoritas (como máximo 3000 px), para sustituir a las grandes en todos los discos'
+                : `Conecta «${volume}»: las fotos se leen de él`}
             >
               <Minimize2 size={18} />
-              {minimizeTask.isRunning ? `Minimizing… ${minimizeTask.progress}%` : 'Minimize the rest'}
+              {minimizeTask.isRunning ? `Minimizando… ${minimizeTask.progress}%` : 'Minimizar el resto'}
             </button>
           )}
           {done ? (
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => markReviewed(false)}>
-              <Undo2 size={18} /> Not looked at
+              <Undo2 size={18} /> Marcar como no mirada
             </button>
           ) : (
             <button
@@ -469,9 +469,9 @@ function ArchiveFolder() {
               className="btn btn-primary"
               disabled={busy || !all.length}
               onClick={() => markReviewed(true)}
-              title="Its photos count as looked at in search of favorites, on every disk. Then go to the next folder."
+              title="Sus fotos cuentan como miradas en busca de favoritas, en todos los discos. Después pasa a la carpeta siguiente."
             >
-              <CheckCheck size={18} /> Looked at: next folder
+              <CheckCheck size={18} /> Mirada: siguiente carpeta
             </button>
           )}
         </div>
@@ -482,22 +482,22 @@ function ArchiveFolder() {
 
         <div className="archive-toolbar">
           <span>
-            {all.length.toLocaleString()} photos and videos · <Star size={14} className="favorite-inline" fill="currentColor" />{' '}
-            {favorites.toLocaleString()} favorites
-            {discarded > 0 && ` · ${discarded.toLocaleString()} discarded`}
-            {toMinimize > 0 && ` · ${toMinimize.toLocaleString()} minimized`}
+            {all.length.toLocaleString()} fotos y vídeos · <Star size={14} className="favorite-inline" fill="currentColor" />{' '}
+            {favorites.toLocaleString()} favoritas
+            {discarded > 0 && ` · ${discarded.toLocaleString()} descartadas`}
+            {toMinimize > 0 && ` · ${toMinimize.toLocaleString()} minimizadas`}
             {' · '}
-            {done ? <span className="reviewed-label">looked at</span> : `${reviewed.toLocaleString()} of ${all.length.toLocaleString()} looked at`}
-            {data && all.length >= data.limit && <span className="dialog-warn-text"> · only the first {data.limit}</span>}
+            {done ? <span className="reviewed-label">mirada</span> : `${reviewed.toLocaleString()} de ${all.length.toLocaleString()} miradas`}
+            {data && all.length >= data.limit && <span className="dialog-warn-text"> · solo las primeras {data.limit}</span>}
           </span>
           <div className="archive-controls">
             <label className="archive-check">
               <input type="checkbox" checked={recursive} onChange={(e) => goTo(path, e.target.checked)} />
-              Include subfolders
+              Incluir subcarpetas
             </label>
             <label className="archive-check">
               <input type="checkbox" checked={onlyFavorites} onChange={(e) => setOnlyFavorites(e.target.checked)} />
-              Only favorites
+              Solo favoritas
             </label>
           </div>
         </div>
@@ -505,7 +505,7 @@ function ArchiveFolder() {
         {!data && <div className="gallery-loading"><div className="spinner"></div></div>}
         {data && files.length === 0 && (
           <p className="archive-muted">
-            {onlyFavorites ? 'No favorites here yet.' : 'This folder has no photos or videos of its own: try «Include subfolders».'}
+            {onlyFavorites ? 'Aquí todavía no hay favoritas.' : 'Esta carpeta no tiene fotos ni vídeos propios: prueba con «Incluir subcarpetas».'}
           </p>
         )}
 
@@ -533,7 +533,7 @@ function ArchiveFolder() {
                 style={file.similar ? { boxShadow: `inset 0 -3px 0 ${similarColor(file.similar)}` } : undefined}
                 onClick={() => setViewing(index)}
                 onKeyDown={(e) => e.key === 'Enter' && setViewing(index)}
-                title={file.similar ? `${file.rel_path}\nLooks like the ones beside it (same colour line)` : file.rel_path}
+                title={file.similar ? `${file.rel_path}\nSe parece a las de al lado (línea del mismo color)` : file.rel_path}
               >
                 <div className="compare-thumb">
                   <Thumb file={file} />

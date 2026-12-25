@@ -299,7 +299,7 @@ def cmd_compare(db, args) -> int:
     if not args.en_a and not args.en_b:
         _print_folder_differences(db, a, b)
         _print_folder_differences(db, b, a)
-        print("\nCarpeta a carpeta, con la lista de archivos de cada una: en la aplicación, Archive catalog > Compare.")
+        print("\nCarpeta a carpeta, con la lista de archivos de cada una: en la aplicación, Catálogo del archivo > Comparar discos.")
 
     report = args.informe or REPORTS_DIR / (
         f"comparacion_{_safe_name(a)}_vs_{_safe_name(b)}_{datetime.now():%Y%m%d-%H%M}.csv")
@@ -358,7 +358,7 @@ def cmd_coverage(db, args) -> int:
         print(line)
 
     if n > 1:
-        print("\nLe falta a cada disco para tenerlo todo (lo que copiaría «Sync disks» en Archive catalog):")
+        print("\nLe falta a cada disco para tenerlo todo (lo que copiaría «Sincronizar discos» en Catálogo del archivo):")
         for name in result.volumes:
             contents, size = result.missing[name]
             extra = []
@@ -454,7 +454,7 @@ def _run_numbers(run) -> str:
         single = s.get('by_count', {}).get('1', 0)
         return f"{s.get('total', 0)} distintos" + (f", {single} en un solo disco" if single else '') \
             + (', todo completo' if s.get('complete') else '')
-    if run.command in ('copiar', 'reparar', 'sincronizar') and s:
+    if run.command in ('copiar', 'reparar', 'sincronizar', 'enviar') and s:
         parts = [f"{s.get('copied', 0)} copiados ({human_size(s.get('bytes', 0))})"]
         targets = s.get('targets') or {}
         if len(targets) > 1:
@@ -462,7 +462,7 @@ def _run_numbers(run) -> str:
         parts += [f"{s[key]} {what}" for key, what in (
             ('replaced_versions', 'sustituyen a una versión reducida'), ('replaced_damaged', 'sustituyen a un dañado'),
             ('set_aside', 'dañados apartados'), ('deleted', 'vacíos borrados'),
-            ('failed', 'fallidos'), ('skipped', 'omitidos')) if s.get(key)]
+            ('registered', 'ya estaban, apuntados'), ('failed', 'fallidos'), ('skipped', 'omitidos')) if s.get(key)]
         return ', '.join(parts)
     if run.command == 'duplicados' and s:
         return (f"{s.get('moved', 0)} copias repetidas a la papelera ({human_size(s.get('bytes', 0))})"
@@ -489,6 +489,8 @@ def _run_line(run) -> str:
     elif run.command == 'reparar' and len(names) > 1:
         # volumes = [disk repaired, disk the good copies come from]
         what = f"{names[0]} con copias de {names[1]}"
+    elif run.command == 'enviar' and names:
+        what = f"{run.target or 'proyecto'} -> {' / '.join(names)}"
     else:
         what = ' / '.join(names)
     if run.command in ('escanear', 'copiar', 'reparar') and run.target:

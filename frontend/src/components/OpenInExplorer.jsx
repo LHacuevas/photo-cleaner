@@ -5,17 +5,17 @@ import { useToast } from './Toast';
 // Opens a folder (or shows a file) of a catalogued disk in Windows Explorer, if that disk is connected
 function OpenInExplorer({ volume, path, connected, label = null, className = 'archive-chip' }) {
   const toast = useToast();
-  const where = path ? `«${path}»` : 'the disk';
+  const where = path ? `«${path}»` : 'el disco';
   const title = connected
-    ? `Open ${where} on ${volume} in Windows Explorer`
-    : `Connect ${volume} to open ${where} in Windows Explorer`;
+    ? `Abrir ${where} de ${volume} en el Explorador de Windows`
+    : `Conecta ${volume} para abrir ${where} en el Explorador de Windows`;
 
   const open = async (e) => {
     e.stopPropagation();
     try {
       await catalogAPI.open(volume, path);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot open the folder'));
+      toast.error(apiErrorMessage(error, 'No se puede abrir la carpeta'));
     }
   };
 

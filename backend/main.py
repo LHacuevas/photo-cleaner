@@ -36,16 +36,16 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Bring the database schema up to date before serving requests"""
-    logger.info("Starting Photo Cleaner Backend...")
+    logger.info("Arrancando el backend de Photo Cleaner...")
     init_db()
-    logger.info("Database initialized")
+    logger.info("Base de datos preparada")
     yield
 
 
 # FastAPI App
 app = FastAPI(
     title="Photo Cleaner API",
-    description="Backend API for photo management and organization",
+    description="API para gestionar y organizar fotos",
     version="1.0.0",
     lifespan=lifespan
 )
@@ -105,7 +105,7 @@ def health_check():
             connection.execute(text("SELECT 1"))
         database_ok = True
     except Exception as e:
-        logger.error(f"Database health check failed: {e}")
+        logger.error(f"Ha fallado la comprobación de la base de datos: {e}")
         database_ok = False
 
     ffmpeg_ok = ImageProcessor.check_ffmpeg()

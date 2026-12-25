@@ -53,7 +53,7 @@ function ArchiveFavorites() {
       setUnselected(new Set());
       setDestination((current) => current || `${response.data.default_folder}\\`);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot search the favorites'));
+      toast.error(apiErrorMessage(error, 'No se pueden buscar las favoritas'));
     }
   }, [filters, place, toast]);
 
@@ -67,10 +67,10 @@ function ArchiveFavorites() {
       const response = await geoAPI.searchPlaces(placeText.trim());
       setPlaceResults(response.data.places);
       if (!response.data.places.length) {
-        toast.info('No place found with that name');
+        toast.info('No se ha encontrado ningún lugar con ese nombre');
       }
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Place search is unavailable'));
+      toast.error(apiErrorMessage(error, 'La búsqueda de lugares no está disponible'));
     }
   };
 
@@ -79,15 +79,15 @@ function ArchiveFavorites() {
   useEffect(() => {
     if (exportStatus === 'completed' && exportResult) {
       const r = exportResult;
-      const message = `${r.copied.toLocaleString()} copied to ${r.folder} (${size(r.bytes)})`
-        + (r.not_connected_count ? `; ${r.not_connected_count} are on disks not connected (connect them and export again: nothing is copied twice)` : '');
+      const message = `${r.copied.toLocaleString()} copiadas a ${r.folder} (${size(r.bytes)})`
+        + (r.not_connected_count ? `; ${r.not_connected_count} están en discos sin conectar (conéctalos y vuelve a copiar: nada se copia dos veces)` : '');
       if (r.error_count) {
-        toast.error(`${message}; ${r.error_count} failed: ${r.errors[0]?.path}: ${r.errors[0]?.error}`);
+        toast.error(`${message}; ${r.error_count} han fallado: ${r.errors[0]?.path}: ${r.errors[0]?.error}`);
       } else {
         toast.success(message);
       }
     } else if (exportStatus === 'failed') {
-      toast.error(exportTask.error || 'Could not export the album');
+      toast.error(exportTask.error || 'No se ha podido copiar el álbum');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exportStatus, exportResult]);
@@ -111,14 +111,14 @@ function ArchiveFavorites() {
       const response = await catalogAPI.exportAlbum(chosen.map((f) => f.asset_id), destination.trim(), byDate);
       exportTask.setTaskId(response.data.task_id);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot export the album'));
+      toast.error(apiErrorMessage(error, 'No se puede copiar el álbum'));
     }
   };
 
   const set = (key) => (e) => setFilters((current) => ({ ...current, [key]: e.target.value }));
   const suggestName = () => {
     const base = data?.default_folder || '';
-    const name = folderName(place?.name.split(',')[0] || filters.folder || filters.date_from.slice(0, 4) || 'Album');
+    const name = folderName(place?.name.split(',')[0] || filters.folder || filters.date_from.slice(0, 4) || 'Álbum');
     setDestination(`${base}\\${name}`);
   };
 
@@ -129,50 +129,50 @@ function ArchiveFavorites() {
           <button type="button" className="btn btn-secondary archive-back" onClick={() => navigate('/archive')}>
             <ArrowLeft size={18} />
           </button>
-          <h1>Album from the favorites</h1>
+          <h1>Álbum con las favoritas</h1>
         </div>
       </div>
 
       <div className="archive-content">
         <div className="album-filters">
-          <label>From<input className="input" type="date" value={filters.date_from} onChange={set('date_from')} /></label>
-          <label>To<input className="input" type="date" value={filters.date_to} onChange={set('date_to')} /></label>
+          <label>Desde<input className="input" type="date" value={filters.date_from} onChange={set('date_from')} /></label>
+          <label>Hasta<input className="input" type="date" value={filters.date_to} onChange={set('date_to')} /></label>
           <label>
-            Camera
+            Cámara
             <select className="input" value={filters.camera} onChange={set('camera')}>
-              <option value="">Any</option>
+              <option value="">Cualquiera</option>
               {(data?.cameras || []).map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </label>
           <label>
-            Kind
+            Tipo
             <select className="input" value={filters.kind} onChange={set('kind')}>
-              <option value="">Photos and videos</option>
-              <option value="photo">Photos</option>
-              <option value="video">Videos</option>
+              <option value="">Fotos y vídeos</option>
+              <option value="photo">Fotos</option>
+              <option value="video">Vídeos</option>
             </select>
           </label>
           <label>
-            Folder contains
-            <input className="input" placeholder="e.g. Roma" value={filters.folder} onChange={set('folder')} />
+            La carpeta contiene
+            <input className="input" placeholder="p. ej. Roma" value={filters.folder} onChange={set('folder')} />
           </label>
           <label>
-            Place (photos with GPS)
+            Lugar (fotos con GPS)
             {place ? (
               <span className="album-place">
                 <span className="archive-chip active"><MapPin size={14} /> {place.name.split(',').slice(0, 2).join(',')}</span>
-                <button type="button" className="archive-chip" onClick={() => setPlace(null)} aria-label="Any place"><X size={14} /></button>
+                <button type="button" className="archive-chip" onClick={() => setPlace(null)} aria-label="Cualquier lugar"><X size={14} /></button>
               </span>
             ) : (
               <span className="album-place">
                 <input
                   className="input"
-                  placeholder="e.g. Lisboa"
+                  placeholder="p. ej. Lisboa"
                   value={placeText}
                   onChange={(e) => setPlaceText(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && findPlace()}
                 />
-                <button type="button" className="btn btn-secondary" onClick={findPlace} title="Search the place (OpenStreetMap)">
+                <button type="button" className="btn btn-secondary" onClick={findPlace} title="Buscar el lugar (OpenStreetMap)">
                   <Search size={16} />
                 </button>
               </span>
@@ -198,21 +198,21 @@ function ArchiveFavorites() {
         {data && (
           <div className="archive-toolbar">
             <span>
-              {data.total.toLocaleString()} favorites found
-              {data.total > favorites.length && ` (the first ${favorites.length.toLocaleString()})`}
-              {' · '}{chosen.length.toLocaleString()} chosen ({size(chosenBytes)}) · click a photo to leave it out
+              {data.total.toLocaleString()} favoritas encontradas
+              {data.total > favorites.length && ` (las primeras ${favorites.length.toLocaleString()})`}
+              {' · '}{chosen.length.toLocaleString()} elegidas ({size(chosenBytes)}) · haz clic en una foto para dejarla fuera
             </span>
             <div className="archive-controls">
-              <button type="button" className="archive-chip" onClick={() => setUnselected(new Set())}>Choose all</button>
+              <button type="button" className="archive-chip" onClick={() => setUnselected(new Set())}>Elegir todas</button>
               <button type="button" className="archive-chip" onClick={() => setUnselected(new Set(favorites.map((f) => f.asset_id)))}>
-                Choose none
+                No elegir ninguna
               </button>
             </div>
           </div>
         )}
         {data && data.total === 0 && (
           <p className="archive-muted">
-            No favorites match. Mark them while looking at a folder (Archive catalog → Look for favorites).
+            Ninguna favorita cumple los filtros. Márcalas mientras miras una carpeta (Catálogo del archivo → Buscar favoritas).
           </p>
         )}
 
@@ -223,21 +223,21 @@ function ArchiveFavorites() {
               className="input"
               value={destination}
               onChange={(e) => setDestination(e.target.value)}
-              aria-label="Folder of the album on the PC"
-              title="Folder of the PC where the album is copied (created if it does not exist)"
+              aria-label="Carpeta del álbum en el PC"
+              title="Carpeta del PC donde se copia el álbum (si no existe, se crea)"
             />
-            <button type="button" className="archive-chip" onClick={suggestName} title="Name the folder after the search">
-              <FolderOpen size={14} /> name it
+            <button type="button" className="archive-chip" onClick={suggestName} title="Poner a la carpeta un nombre según la búsqueda">
+              <FolderOpen size={14} /> ponerle nombre
             </button>
-            <label className="archive-check" title="«2019-05-03 10-22-11 IMG_123.jpg»: sorted by the date taken in any program">
+            <label className="archive-check" title="«2019-05-03 10-22-11 IMG_123.jpg»: en orden de fecha en cualquier programa">
               <input type="checkbox" checked={byDate} onChange={(e) => setByDate(e.target.checked)} />
-              names start with the date
+              los nombres empiezan por la fecha
             </label>
             <button type="button" className="btn btn-primary" disabled={exportTask.isRunning} onClick={exportAlbum}>
-              {exportTask.isRunning ? `Copying… ${exportTask.progress}%` : `Copy ${chosen.length.toLocaleString()} to the album`}
+              {exportTask.isRunning ? `Copiando… ${exportTask.progress}%` : `Copiar ${chosen.length.toLocaleString()} al álbum`}
             </button>
             <span className="archive-muted">
-              Each one is copied from a connected disk (the largest version) and checked; the disks are only read.
+              Cada una se copia de un disco conectado (la versión más grande) y se comprueba; los discos solo se leen.
             </span>
           </div>
         )}
@@ -261,13 +261,13 @@ function ArchiveFavorites() {
                   checked={!unselected.has(f.asset_id)}
                   onChange={() => toggle(f.asset_id)}
                   onClick={(e) => e.stopPropagation()}
-                  aria-label="In the album"
+                  aria-label="En el álbum"
                 />
                 {f.kind === 'video' && <span className="compare-video-badge"><PlayCircle size={16} /></span>}
               </div>
               <div className="compare-card-name">{f.places[0][1].split('/').pop()}</div>
               <div className="archive-muted">
-                {f.date_taken ? new Date(f.date_taken).toLocaleDateString() : 'no date'}
+                {f.date_taken ? new Date(f.date_taken).toLocaleDateString('es-ES') : 'sin fecha'}
                 {f.camera && ` · ${f.camera}`}
               </div>
             </div>

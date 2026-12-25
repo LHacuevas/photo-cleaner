@@ -33,7 +33,7 @@ def _search_places(query: str) -> tuple:
         data = json.loads(response.read().decode("utf-8"))
     if not isinstance(data, list):
         # e.g. an error object instead of results: not cached, reported as 502
-        raise ValueError(f"unexpected Nominatim response: {str(data)[:200]}")
+        raise ValueError(f"respuesta inesperada de Nominatim: {str(data)[:200]}")
     return tuple(data)
 
 
@@ -43,8 +43,8 @@ def search_places(q: str = Query(..., min_length=2, max_length=200)):
     try:
         results = _search_places(q.strip())
     except (urllib.error.URLError, TimeoutError, ValueError) as e:
-        logger.warning(f"Place search failed for {q!r}: {e}")
-        raise HTTPException(status_code=502, detail="Place search is unavailable (no internet connection?)")
+        logger.warning(f"Ha fallado la búsqueda del lugar {q!r}: {e}")
+        raise HTTPException(status_code=502, detail="La búsqueda de lugares no está disponible (¿sin conexión a internet?)")
 
     places = []
     for result in results:
@@ -57,6 +57,6 @@ def search_places(q: str = Query(..., min_length=2, max_length=200)):
                 "bbox": {"south": south, "north": north, "west": west, "east": east},
             })
         except (KeyError, TypeError, ValueError, AttributeError):
-            logger.warning(f"Skipping malformed place search result: {str(result)[:200]}")
+            logger.warning(f"Se omite un resultado mal formado de la búsqueda de lugares: {str(result)[:200]}")
 
     return {"total": len(places), "places": places}

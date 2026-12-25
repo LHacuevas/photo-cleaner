@@ -138,7 +138,7 @@ function ArchiveReview() {
       const response = await catalogAPI.folderFiles(volume, path, recursive);
       setData(response.data);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot load the photos of this folder'));
+      toast.error(apiErrorMessage(error, 'No se pueden cargar las fotos de esta carpeta'));
       setData({ files: [], limit: 0 });
     }
   }, [volume, path, recursive, toast]);
@@ -209,7 +209,7 @@ function ArchiveReview() {
       await catalogAPI.setFavorites([photo.asset_id], favorite);
     } catch (error) {
       patch([photo.asset_id], marksOf(photo));
-      toast.error(apiErrorMessage(error, 'Cannot save the favorite'));
+      toast.error(apiErrorMessage(error, 'No se puede guardar la favorita'));
     }
   };
 
@@ -225,7 +225,7 @@ function ArchiveReview() {
       : { discarded: false });
     if (value) {
       setNotice({ photo, filename: photo.filename,
-        message: `${photo.filename}: to the trash of every disk when the changes are applied.` });
+        message: `${photo.filename}: a la papelera de cada disco al aplicar los cambios.` });
       if (viewIndex < photos.length - 1) {
         setCurrentIndex(viewIndex + 1);
       }
@@ -237,7 +237,7 @@ function ArchiveReview() {
     } catch (error) {
       patch([photo.asset_id], marksOf(photo));
       setNotice(null);
-      toast.error(apiErrorMessage(error, 'Cannot save it'));
+      toast.error(apiErrorMessage(error, 'No se puede guardar'));
     }
   };
 
@@ -252,7 +252,7 @@ function ArchiveReview() {
       patch([photo.asset_id], { discarded: false });
       focusRef.current = photo.id;
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot undo it'));
+      toast.error(apiErrorMessage(error, 'No se puede deshacer'));
     }
   };
 
@@ -265,9 +265,9 @@ function ArchiveReview() {
       await catalogAPI.setFavorites(ids, true);
       await load();
       setSelectedIds(new Set());
-      toast.success(`${ids.length} marked as favorites`);
+      toast.success(`${ids.length} marcadas como favoritas`);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot save the favorites'));
+      toast.error(apiErrorMessage(error, 'No se pueden guardar las favoritas'));
     } finally {
       setBusy(false);
     }
@@ -275,8 +275,8 @@ function ArchiveReview() {
 
   const batchDiscard = async () => {
     const ids = [...new Set(selectedPhotos().map((photo) => photo.asset_id))];
-    if (!window.confirm(`Discard ${ids.length} photos? They go to the trash of every disk when the changes are applied `
-      + '(until then it can be undone, with D on each one).')) {
+    if (!window.confirm(`¿Descartar ${ids.length} fotos? Van a la papelera de cada disco al aplicar los cambios `
+      + '(hasta entonces se puede deshacer, con D en cada una).')) {
       return;
     }
     setBusy(true);
@@ -285,7 +285,7 @@ function ArchiveReview() {
       await load();
       setSelectedIds(new Set());
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot discard them'));
+      toast.error(apiErrorMessage(error, 'No se pueden descartar'));
     } finally {
       setBusy(false);
     }
@@ -337,14 +337,14 @@ function ArchiveReview() {
       }
       const next = (await catalogAPI.nextPendingFolder(volume, path)).data.path;
       if (next && next !== path) {
-        toast.success(`«${path.split('/').pop() || volume}» looked at. Next: ${next}`);
+        toast.success(`«${path.split('/').pop() || volume}» mirada. Siguiente: ${next}`);
         navigate(archiveUrl('review', volume, next));
         return;
       }
-      toast.success(`Every folder of ${volume} has been looked at in search of favorites`);
+      toast.success(`Ya has mirado todas las carpetas de ${volume} en busca de favoritas`);
       navigate(`/archive?disk=${encodeURIComponent(volume)}`);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot save the review'));
+      toast.error(apiErrorMessage(error, 'No se puede guardar la revisión'));
     } finally {
       setBusy(false);
     }
@@ -405,7 +405,7 @@ function ArchiveReview() {
     return (
       <div className="gallery-loading">
         <div className="spinner"></div>
-        <p>Loading photos...</p>
+        <p>Cargando fotos…</p>
       </div>
     );
   }
@@ -413,23 +413,23 @@ function ArchiveReview() {
   if (photos.length === 0) {
     return (
       <div className="gallery-empty">
-        <h2>{favoritesOnly ? 'No favorites here yet' : 'No photos here'}</h2>
+        <h2>{favoritesOnly ? 'Aquí todavía no hay favoritas' : 'Aquí no hay fotos'}</h2>
         <p>
           {favoritesOnly
-            ? 'Mark photos with the star (F).'
-            : recursive ? 'This folder has no photos or videos.' : 'This folder has no photos or videos of its own.'}
+            ? 'Marca fotos con la estrella (F).'
+            : recursive ? 'Esta carpeta no tiene fotos ni vídeos.' : 'Esta carpeta no tiene fotos ni vídeos propios.'}
         </p>
         <div className="gallery-actions">
-          {favoritesOnly && <button className="btn btn-primary" onClick={() => setParam('favorites', false)}>Show all</button>}
+          {favoritesOnly && <button className="btn btn-primary" onClick={() => setParam('favorites', false)}>Ver todas</button>}
           {!favoritesOnly && !recursive && (
-            <button className="btn btn-primary" onClick={() => setParam('sub', true)}>Include subfolders</button>
+            <button className="btn btn-primary" onClick={() => setParam('sub', true)}>Incluir subcarpetas</button>
           )}
           {data.next_pending && data.next_pending !== path && (
             <button className="btn btn-secondary" onClick={() => navigate(archiveUrl('review', volume, data.next_pending))}>
-              Next folder to look at
+              Siguiente carpeta por mirar
             </button>
           )}
-          <button className="btn btn-secondary" onClick={back}>Back to the folders</button>
+          <button className="btn btn-secondary" onClick={back}>Volver a las carpetas</button>
         </div>
       </div>
     );
@@ -438,28 +438,28 @@ function ArchiveReview() {
   const fullSize = connected ? catalogImages.original(volume, current.rel_path) : catalogImages.thumb(current.sha256);
   const marks = [
     current.favorite && 'favorite',
-    current.discarded && 'to the trash when the changes are applied',
-    current.reduced === 'pending' && 'to minimize',
-    current.reduced === 'applied' && 'already the smaller version',
+    current.discarded && 'a la papelera al aplicar los cambios',
+    current.reduced === 'pending' && 'por minimizar',
+    current.reduced === 'applied' && 'ya es la versión pequeña',
     current.reduced === 'rescued' && 'rescued',
-    current.reviewed && 'looked at',
+    current.reviewed && 'mirada',
   ].filter(Boolean);
 
   return (
     <div className="gallery-page">
       <div className="gallery-header">
-        <button className="btn btn-secondary" onClick={back} title="Back to the folders of the disk">
+        <button className="btn btn-secondary" onClick={back} title="Volver a las carpetas del disco">
           <ArrowLeft size={20} />
-          Back
+          Volver
         </button>
 
         <div className="gallery-info">
           <h2 title={`${volume}: ${path || '/'}`}>{name}</h2>
           <ProgressBar current={viewIndex + 1} total={photos.length} />
           <span>
-            <Star size={13} fill="currentColor" /> {favorites} · {discarded} to the trash
-            {' · '}{done ? 'looked at' : `${lookedAt} of ${all.length} looked at`}
-            {all.length >= data.limit && ` · only the first ${data.limit}`}
+            <Star size={13} fill="currentColor" /> {favorites} · {discarded} a la papelera
+            {' · '}{done ? 'mirada' : `${lookedAt} de ${all.length} miradas`}
+            {all.length >= data.limit && ` · solo las primeras ${data.limit}`}
           </span>
         </div>
 
@@ -468,30 +468,30 @@ function ArchiveReview() {
             className="btn btn-primary"
             onClick={() => navigate(archiveUrl('similar', volume, path, recursive))}
             disabled={!similarCount}
-            title="Photos taken one after another that look alike, side by side: keep the best (like Find Duplicates)"
+            title="Fotos parecidas hechas seguidas, lado a lado: quédate con la mejor (como en Buscar duplicados)"
           >
             <Copy size={20} />
-            Similar ({similarCount})
+            Parecidas ({similarCount})
           </button>
 
           <button
             className={`btn btn-secondary ${favoritesOnly ? 'btn-filter-active' : ''}`}
             onClick={() => setParam('favorites', !favoritesOnly)}
-            title={favoritesOnly ? 'Show all photos' : 'Show only favorites'}
+            title={favoritesOnly ? 'Ver todas las fotos' : 'Ver solo las favoritas'}
           >
             <Star size={20} fill={favoritesOnly ? 'currentColor' : 'none'} />
-            Favorites
+            Favoritas
           </button>
 
-          <label className="archive-check" title="Also the photos of its subfolders">
+          <label className="archive-check" title="También las fotos de sus subcarpetas">
             <input type="checkbox" checked={recursive} onChange={(e) => setParam('sub', e.target.checked)} />
-            Subfolders
+            Subcarpetas
           </label>
 
           <button
             className={`btn ${current.favorite ? 'btn-warning' : 'btn-secondary'}`}
             onClick={toggleFavorite}
-            title="Favorite, on every disk (F or *)"
+            title="Favorita, en todos los discos (F o *)"
           >
             <Star size={20} fill={current.favorite ? 'currentColor' : 'none'} />
           </button>
@@ -502,8 +502,8 @@ function ArchiveReview() {
             className={`btn ${current.discarded ? 'btn-secondary' : 'btn-danger'}`}
             onClick={toggleDiscard}
             title={current.discarded
-              ? 'Keep it (D)'
-              : 'Discard: to the trash of every disk when the changes are applied (D or Del)'}
+              ? 'Quedármela (D)'
+              : 'Descartar: a la papelera de cada disco al aplicar los cambios (D o Supr)'}
           >
             {current.discarded ? <Undo2 size={20} /> : <Trash2 size={20} />}
           </button>
@@ -511,24 +511,24 @@ function ArchiveReview() {
           <button
             className="btn btn-secondary"
             onClick={() => navigate(archiveUrl('folder', volume, path, recursive))}
-            title="All the photos as a grid: minimize the rest, and apply the changes on the disks"
+            title="Todas las fotos en cuadrícula: minimizar el resto y aplicar los cambios en los discos"
           >
             <LayoutGrid size={20} />
-            Grid
+            Cuadrícula
           </button>
 
           {done ? (
             <button className="btn btn-secondary" disabled={busy} onClick={() => markLookedAt(false)}>
-              <Undo2 size={20} /> Not looked at
+              <Undo2 size={20} /> Marcar como no mirada
             </button>
           ) : (
             <button
               className="btn btn-success"
               disabled={busy}
               onClick={() => markLookedAt(true)}
-              title="Its photos count as looked at in search of favorites, on every disk. Then the next folder."
+              title="Sus fotos cuentan como miradas en busca de favoritas, en todos los discos. Después, la carpeta siguiente."
             >
-              <CheckCheck size={20} /> Looked at: next folder
+              <CheckCheck size={20} /> Mirada: siguiente carpeta
             </button>
           )}
         </div>
@@ -537,10 +537,10 @@ function ArchiveReview() {
       {favoritesOnly && (
         <div className="gallery-filter-bar">
           <Star size={16} fill="currentColor" />
-          <span>Showing {photos.length} favorite photos</span>
-          <button className="btn btn-secondary" onClick={() => setParam('favorites', false)} title="Show all photos">
+          <span>Se ven {photos.length} fotos favoritas</span>
+          <button className="btn btn-secondary" onClick={() => setParam('favorites', false)} title="Ver todas las fotos">
             <X size={16} />
-            Show all
+            Ver todas
           </button>
         </div>
       )}
@@ -552,12 +552,12 @@ function ArchiveReview() {
           fallbackSrc={catalogImages.thumb(current.sha256)}
           video={current.is_video && connected}
           versionLabel={connected
-            ? `Original, from «${volume}»`
-            : connected === null ? 'Thumbnail' : `Thumbnail: connect «${volume}» to see it full size`}
+            ? `Original, de «${volume}»`
+            : connected === null ? 'Miniatura' : `Miniatura: conecta «${volume}» para verla a tamaño completo`}
           discarded={current.discarded}
           details={(
             <>
-              <span className="photo-meta" title={current.rel_path}>Folder: {folderOf(current.rel_path) || '/'}</span>
+              <span className="photo-meta" title={current.rel_path}>Carpeta: {folderOf(current.rel_path) || '/'}</span>
               {marks.length > 0 && <span className="photo-meta">{marks.join(' · ')}</span>}
             </>
           )}
@@ -600,8 +600,8 @@ function ArchiveReview() {
         onDelete={batchDiscard}
         onClear={() => setSelectedIds(new Set())}
         isLoading={busy}
-        deleteLabel="Discard"
-        deleteTitle="Discard: to the trash of every disk when the changes are applied"
+        deleteLabel="Descartar"
+        deleteTitle="Descartar: a la papelera de cada disco al aplicar los cambios"
       />
     </div>
   );
@@ -634,11 +634,11 @@ function archiveSource(volume, path, recursive, connected) {
     backPath: archiveUrl('review', volume, path, recursive),
     webVersions: false,
     labels: {
-      title: 'Similar photos',
-      delete: 'Discard',
-      deleted: 'Discarded',
-      back: 'Back to the photos',
-      emptyText: 'No similar photos left here: photos taken one after another that look alike show up in this screen.',
+      title: 'Fotos parecidas',
+      delete: 'Descartar',
+      deleted: 'Descartadas',
+      back: 'Volver a las fotos',
+      emptyText: 'Aquí ya no quedan fotos parecidas: en esta pantalla salen las fotos hechas seguidas que se parecen.',
     },
     imageSrc: (photo) => (connected ? catalogImages.original(volume, photo.rel_path) : catalogImages.thumb(photo.sha256)),
     fallbackSrc: (photo) => catalogImages.thumb(photo.sha256),

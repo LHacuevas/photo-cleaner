@@ -126,9 +126,100 @@
   color: #888;
 }
 
+.project-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  font-size: 0.85rem;
+  color: #fcd34d;
+}
+
+.project-new .btn {
+  margin-left: auto;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.8rem;
+}
+
+.project-sizes {
+  margin: 0 0 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #333;
+  font-size: 0.85rem;
+  color: #ccc;
+}
+
+.project-sizes > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.15rem 0;
+}
+
+.project-sizes dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.project-sizes-total {
+  font-weight: 600;
+  color: #fff;
+}
+
+.project-sizes-note {
+  margin-bottom: 1rem;
+  font-size: 0.85rem;
+  color: #bbb;
+}
+
+.project-send {
+  margin-bottom: 0.75rem;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.85rem;
+}
+
+.projects-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.projects-head h3 {
+  margin-bottom: 0;
+}
+
+.project-backup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  font-size: 0.85rem;
+}
+
+.project-backup-disks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.project-backup-disk {
+  border-width: 1px;   /* its colour comes from .dialog-state-* */
+  border-style: solid;
+  border-radius: 6px;
+  padding: 0.15rem 0.5rem;
+}
+
+.project-backup-when {
+  color: #bbb;
+}
+
 .project-path {
   font-size: 0.85rem;
-  color: #666;
+  color: #999;
   padding-top: 0.75rem;
   border-top: 1px solid #333;
   overflow: hidden;

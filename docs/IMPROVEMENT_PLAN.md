@@ -52,7 +52,7 @@ Plan surgido de la revisión del proyecto (2026-10-04). Se sigue fase a fase; ma
 - [x] Configuración en `backend/config.py` + `.env` (`.env.example`): host, puerto, BD, CORS (por defecto cualquier puerto de localhost) y FFmpeg. `start.bat` reescrito: puertos correctos, siempre sincroniza dependencias, CRLF/ASCII.
 - [x] Frontend: `PhotoViewer` (con zoom/desplazamiento) y `ThumbnailStrip` extraídos de `Gallery`; **toasts** en vez de `alert()`; **ErrorBoundary**; **CRA → Vite 8** (build en <1 s); React Router 7; `npm audit`: 0 vulnerabilidades; ESLint 9 sin avisos (atajos de teclado registrados una vez vía `ref`).
 - [x] Dependencias actualizadas y fijadas (FastAPI 0.142, Starlette 1.7, SQLAlchemy 2.1, Pydantic 2.13, Pillow 12.3); `lifespan` en lugar de `on_event`; sin `datetime.utcnow`; **0 avisos de deprecación** en los tests (antes 551).
-- [x] Idioma: documentación en **español**; interfaz y código en inglés (se tradujeron los textos en italiano de la galería). Las carpetas `cancellate`/`preferite` se mantienen a propósito (compatibilidad con archivos existentes) y se documentan. `OVERVIEW.md` y `TODO.md` eliminados (obsoletos; el backlog de ideas está abajo).
+- [x] Idioma: documentación, interfaz y mensajes en **español** (la interfaz estuvo en inglés hasta el 2026-12-25); el código y sus comentarios, en inglés. Las carpetas `cancellate`/`preferite` se mantienen a propósito (compatibilidad con archivos existentes) y se documentan. `OVERVIEW.md` y `TODO.md` eliminados (obsoletos; el backlog de ideas está abajo).
 - [x] Bug de paso: `H` abría la ayuda de atajos **y** volteaba la foto; la ayuda ahora solo se abre con `?` y lista los atajos reales.
 
 ### Revisión con agentes (al documentar) — corregido
@@ -173,6 +173,18 @@ Pasos:
       grande. No empieza si a algún destino no le cabe lo que le falta. `cobertura` ya no cuenta lo apartado.
 - [ ] 2d. Sincronizar de verdad hasta que `cobertura` diga «todas en los 3 discos» (catalogar el tercero, el Iomega
       de 335 GB: no le cabe todo, de momento como «solo da»).
+- [x] 2e. **Enviar a los backups** (2026-12-25), en cada proyecto y en la galería: `utils/project_backup.py`, `POST
+      /api/catalog/project/plan|run`. Copia un proyecto del PC a los discos conectados: lo que a cada uno le falta (por
+      contenido), sin los descartes, a una carpeta que se propone y se puede cambiar. Copia comprobada, sin sobrescribir,
+      apuntada en `copies` al momento; las favoritas del proyecto lo son también en el archivo. Dice si todo está ya en
+      2 o más discos (parte del paso 5, por proyecto). No reduce: para eso, `backup.ps1 -Modo ligero` o Minimize después.
+      Colores por disco en la ventana y por proyecto en las tarjetas de inicio: la última comprobación se guarda en
+      `folders.backup_check` (migración 0009) y caduca si cambian las fotos o un disco que las tiene (`last_checks`).
+      Botón «Comprobar los backups» para todos los proyectos (`POST /api/catalog/project/check`).
+      - [x] Descartes posteriores al envío (2026-12-25): la ventana y la tarjeta dicen cuántas fotos descartadas en el
+            proyecto siguen en los discos (`find_discards`, por contenido) y un botón las descarta también allí
+            (`POST /api/catalog/project/discard`): marca `assets.discarded` y las mueve a `_papelera/` de los discos
+            conectados. Se dejan las idénticas a una que se conserva, las favoritas y las que están en otras carpetas.
 - [ ] 3. Enlazar el flujo actual (`photos`) con `assets`: cada foto del PC pasa a ser un asset con una copia en el
       volumen «PC». Al reescanear, marcar las copias como `falta` en lugar de olvidar la foto.
 - [ ] 4. `backup.py` registra cada copia en `copies`, escribe el uuid del asset en el EXIF (`ImageUniqueID`) de las

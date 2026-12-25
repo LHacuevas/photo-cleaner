@@ -34,10 +34,10 @@ function humanSize(size) {
 // The catalog stores UTC without an offset
 function formatScanDate(value) {
   if (!value) {
-    return 'never';
+    return 'nunca';
   }
   const date = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : `${value}Z`);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('es-ES');
 }
 
 /**
@@ -96,26 +96,26 @@ function buildCommand(order, form) {
 const ORDERS = [
   {
     id: 'escanear',
-    label: 'Scan a disk',
-    help: 'Catalogs a whole disk or one of its folders. Read-only: nothing is written to the disk. '
-      + 'It can be stopped with Ctrl+C and launched again: what is already catalogued and unchanged is not read again.',
+    label: 'Escanear un disco',
+    help: 'Cataloga un disco entero o una de sus carpetas. Solo lectura: no se escribe nada en el disco. '
+      + 'Se puede parar con Ctrl+C y volver a lanzar: lo que ya está catalogado y no ha cambiado no se vuelve a leer.',
   },
   {
     id: 'comparar',
-    label: 'Compare two disks',
-    help: 'Compares the contents of two disks (or one folder of each), whatever their folder layout: '
-      + 'what is only on one of them, unreadable files and files that disappeared. Leaves a CSV for Excel in backend\\informes\\.',
+    label: 'Comparar dos discos',
+    help: 'Compara el contenido de dos discos (o de una carpeta de cada uno), estén organizados como estén: '
+      + 'qué hay solo en uno de ellos, qué archivos no se pueden leer y cuáles han desaparecido. Deja un CSV para Excel en backend\\informes\\.',
   },
   {
     id: 'cobertura',
-    label: 'Coverage',
-    help: 'On how many disks each photo and video is, and what each disk lacks to have everything. '
-      + 'Empty files and damaged photos are listed apart: they must be recovered, not copied.',
+    label: 'Cobertura',
+    help: 'En cuántos discos está cada foto y cada vídeo, y qué le falta a cada disco para tenerlo todo. '
+      + 'Los archivos vacíos y las fotos dañadas van aparte: hay que recuperarlos, no copiarlos.',
   },
   {
     id: 'estado',
-    label: 'Status',
-    help: 'Catalogued disks and how many contents are on a single disk.',
+    label: 'Estado',
+    help: 'Los discos catalogados y cuántos contenidos están en un solo disco.',
   },
 ];
 
@@ -135,39 +135,39 @@ function CopyButton({ text }) {
       await navigator.clipboard.writeText(text);
       setCopied(true);
     } catch {
-      window.prompt('Copy the command:', text);
+      window.prompt('Copia la orden:', text);
     }
   };
 
   return (
-    <button type="button" className="btn btn-secondary catalog-copy" onClick={copy} title="Copy to clipboard">
+    <button type="button" className="btn btn-secondary catalog-copy" onClick={copy} title="Copiar al portapapeles">
       {copied ? <Check size={16} /> : <Copy size={16} />}
-      {copied ? 'Copied' : 'Copy'}
+      {copied ? 'Copiada' : 'Copiar'}
     </button>
   );
 }
 
 function VolumesTable({ volumes }) {
   if (volumes.length === 0) {
-    return <p className="catalog-empty">No disk catalogued yet: start by scanning one below.</p>;
+    return <p className="catalog-empty">Todavía no hay ningún disco catalogado: empieza escaneando uno aquí abajo.</p>;
   }
   return (
     <div className="catalog-table-wrap">
       <table className="catalog-table">
         <thead>
           <tr>
-            <th>Disk</th>
-            <th>Role</th>
-            <th className="num">Files</th>
-            <th className="num">Size</th>
-            <th>Last scan</th>
-            <th>Problems</th>
+            <th>Disco</th>
+            <th>Función</th>
+            <th className="num">Archivos</th>
+            <th className="num">Tamaño</th>
+            <th>Último escaneo</th>
+            <th>Problemas</th>
           </tr>
         </thead>
         <tbody>
           {volumes.map((v) => {
             const problems = [
-              [v.errors, 'unreadable'], [v.flagged, 'empty or damaged'], [v.missing, 'gone'],
+              [v.errors, 'ilegibles'], [v.flagged, 'vacíos o dañados'], [v.missing, 'desaparecidos'],
             ].filter(([n]) => n);
             return (
               <tr key={v.name}>
@@ -180,7 +180,7 @@ function VolumesTable({ volumes }) {
                 </td>
                 <td>{formatScanDate(v.last_scanned)}</td>
                 <td className={problems.length ? 'catalog-warn' : 'catalog-muted'}>
-                  {problems.length ? problems.map(([n, what]) => `${n.toLocaleString()} ${what}`).join(', ') : 'none'}
+                  {problems.length ? problems.map(([n, what]) => `${n.toLocaleString()} ${what}`).join(', ') : 'ninguno'}
                 </td>
               </tr>
             );
@@ -193,7 +193,7 @@ function VolumesTable({ volumes }) {
 
 function formatDuration(seconds) {
   if (seconds == null) {
-    return 'not finished';
+    return 'sin terminar';
   }
   const s = Math.round(seconds);
   if (s >= 3600) {
@@ -206,16 +206,16 @@ function formatDuration(seconds) {
 }
 
 const ORDER_NAMES = {
-  escanear: 'Scan', comparar: 'Compare', cobertura: 'Coverage', copiar: 'Copy', renombrar: 'Rename', reparar: 'Repair',
-  sincronizar: 'Sync', reducir: 'Apply', duplicados: 'Duplicates', vaciar: 'Empty trash',
-  olvidar: 'Forget deleted',
+  escanear: 'Escanear', comparar: 'Comparar', cobertura: 'Cobertura', copiar: 'Copiar', renombrar: 'Renombrar', reparar: 'Reparar',
+  sincronizar: 'Sincronizar', reducir: 'Aplicar', duplicados: 'Duplicados', vaciar: 'Vaciar papelera',
+  olvidar: 'Olvidar borrados', enviar: 'Enviar proyecto',
 };
 const OUTCOMES = {
   ok: ['OK', 'ok'],
-  'con avisos': ['With warnings', 'warn'],
-  interrumpido: ['Interrupted', 'warn'],
+  'con avisos': ['Con avisos', 'warn'],
+  interrumpido: ['Interrumpido', 'warn'],
   error: ['Error', 'error'],
-  'en curso': ['Running or closed', 'muted'],
+  'en curso': ['En curso o cerrado', 'muted'],
 };
 
 function countList(summary, fields) {
@@ -231,59 +231,60 @@ function runNumbers(run) {
   }
   if (run.command === 'escanear' && s.files != null) {
     return [
-      `${s.files.toLocaleString()} files`, `${(s.new ?? 0).toLocaleString()} new`,
-      ...countList(s, [['moved', 'moved'], ['changed', 'changed'], ['missing', 'gone'], ['errors', 'unreadable'],
-        ['empty', 'empty'], ['damaged_images', 'damaged'], ['unreadable_dirs', 'unreadable folders']]),
-      s.bytes_hashed ? `${humanSize(s.bytes_hashed)} read` : null,
+      `${s.files.toLocaleString()} archivos`, `${(s.new ?? 0).toLocaleString()} nuevos`,
+      ...countList(s, [['moved', 'movidos'], ['changed', 'cambiados'], ['missing', 'desaparecidos'], ['errors', 'ilegibles'],
+        ['empty', 'vacíos'], ['damaged_images', 'dañados'], ['unreadable_dirs', 'carpetas ilegibles']]),
+      s.bytes_hashed ? `${humanSize(s.bytes_hashed)} leídos` : null,
     ].filter(Boolean).join(', ');
   }
   if (run.command === 'comparar' && s.common != null) {
     if (s.identical) {
-      return 'identical';
+      return 'idénticos';
     }
     return [
-      `${s.common.toLocaleString()} on both`, `${s.only_a.toLocaleString()} only in A`,
-      `${s.only_b.toLocaleString()} only in B`,
-      ...countList(s, [['unreadable', 'unreadable'], ['empty', 'empty'], ['damaged_images', 'damaged']]),
+      `${s.common.toLocaleString()} en los dos`, `${s.only_a.toLocaleString()} solo en A`,
+      `${s.only_b.toLocaleString()} solo en B`,
+      ...countList(s, [['unreadable', 'ilegibles'], ['empty', 'vacíos'], ['damaged_images', 'dañados']]),
     ].join(', ');
   }
   if (run.command === 'cobertura' && s.total != null) {
     const single = s.by_count?.['1'];
     return [
-      `${s.total.toLocaleString()} distinct`,
-      single ? `${single.toLocaleString()} on a single disk` : null,
-      s.flagged ? `${s.flagged.toLocaleString()} empty or damaged` : null,
-      s.complete ? 'complete' : null,
+      `${s.total.toLocaleString()} distintos`,
+      single ? `${single.toLocaleString()} en un solo disco` : null,
+      s.flagged ? `${s.flagged.toLocaleString()} vacíos o dañados` : null,
+      s.complete ? 'completo' : null,
     ].filter(Boolean).join(', ');
   }
-  if (['copiar', 'reparar', 'sincronizar'].includes(run.command) && s.copied != null) {
+  if (['copiar', 'reparar', 'sincronizar', 'enviar'].includes(run.command) && s.copied != null) {
     const targets = Object.entries(s.targets || {});
     const perTarget = targets.length > 1
       ? ` (${targets.map(([name, t]) => `${name}: ${(t.copied ?? 0).toLocaleString()}`).join(', ')})`
       : '';
     return [
-      `${s.copied.toLocaleString()} copied, ${humanSize(s.bytes ?? 0)}${perTarget}`,
-      ...countList(s, [['replaced_versions', 'replaced a reduced version'], ['replaced_damaged', 'replaced a damaged file'],
-        ['set_aside', 'damaged set aside'], ['deleted', 'empty deleted'], ['failed', 'failed'], ['skipped', 'skipped']]),
+      `${s.copied.toLocaleString()} copiados, ${humanSize(s.bytes ?? 0)}${perTarget}`,
+      ...countList(s, [['replaced_versions', 'en lugar de una versión reducida'], ['replaced_damaged', 'en lugar de un archivo dañado'],
+        ['set_aside', 'dañados apartados'], ['deleted', 'vacíos borrados'],
+        ['registered', 'ya estaban, anotados'], ['failed', 'han fallado'], ['skipped', 'omitidos']]),
     ].join(', ');
   }
   if (run.command === 'duplicados' && s.moved != null) {
     return [
-      `${s.moved.toLocaleString()} identical copies to the trash, ${humanSize(s.bytes ?? 0)}`,
-      ...countList(s, [['favorites', 'marked as favorites'], ['failed', 'failed']]),
+      `${s.moved.toLocaleString()} copias idénticas a la papelera, ${humanSize(s.bytes ?? 0)}`,
+      ...countList(s, [['favorites', 'marcadas como favoritas'], ['failed', 'han fallado']]),
     ].join(', ');
   }
   if (run.command === 'vaciar' && s.deleted != null) {
     return [
-      `${s.deleted.toLocaleString()} deleted for good, ${humanSize(s.bytes ?? 0)}`,
-      ...countList(s, [['kept', 'kept'], ['failed', 'failed']]),
+      `${s.deleted.toLocaleString()} borrados definitivamente, ${humanSize(s.bytes ?? 0)}`,
+      ...countList(s, [['kept', 'conservados'], ['failed', 'han fallado']]),
     ].join(', ');
   }
   if (run.command === 'olvidar' && s.files != null) {
-    return `${s.files.toLocaleString()} files deleted by hand forgotten, ${humanSize(s.bytes ?? 0)}`;
+    return `${s.files.toLocaleString()} archivos borrados a mano olvidados, ${humanSize(s.bytes ?? 0)}`;
   }
   if (run.command === 'renombrar' && s.to != null) {
-    return `${s.from} → ${s.to}, ${(s.files_moved ?? 0).toLocaleString()} files`;
+    return `${s.from} → ${s.to}, ${(s.files_moved ?? 0).toLocaleString()} archivos`;
   }
   return '';
 }
@@ -296,8 +297,11 @@ function runDisks(run) {
   if (run.command === 'copiar' && run.volumes.length > 1) {
     return `${run.volumes[0]} → ${run.volumes.slice(1).join(' / ')}`;
   }
+  if (run.command === 'enviar') {
+    return `${run.target || 'project'} → ${run.volumes.join(' / ')}`;
+  }
   if (run.command === 'reparar' && run.volumes.length > 1) {
-    return `${run.volumes[1]} → ${run.volumes[0]} (repaired)`;
+    return `${run.volumes[1]} → ${run.volumes[0]} (reparado)`;
   }
   return run.volumes.join(' / ') || '—';
 }
@@ -316,33 +320,33 @@ function RunsHistory() {
           setError(null);
         }
       })
-      .catch((err) => mounted && setError(apiErrorMessage(err, 'Could not load the history')));
+      .catch((err) => mounted && setError(apiErrorMessage(err, 'No se ha podido cargar el historial')));
     return () => { mounted = false; };
   }, [reload]);
 
   return (
     <section className="card">
       <div className="catalog-section-head">
-        <h3><History size={22} /> Recent runs</h3>
-        <button type="button" className="btn btn-secondary catalog-copy" onClick={() => setReload((n) => n + 1)} title="Reload">
-          <RefreshCw size={16} /> Refresh
+        <h3><History size={22} /> Últimas operaciones</h3>
+        <button type="button" className="btn btn-secondary catalog-copy" onClick={() => setReload((n) => n + 1)} title="Recargar">
+          <RefreshCw size={16} /> Actualizar
         </button>
       </div>
       {error && <p className="catalog-warn">{error}</p>}
       {runs && runs.length === 0 && (
-        <p className="catalog-empty">Nothing yet: every scan, comparison, coverage report, copy, repair and rename shows up here.</p>
+        <p className="catalog-empty">Todavía nada: aquí aparece cada escaneo, comparación, informe de cobertura, copia, reparación y cambio de nombre.</p>
       )}
       {runs && runs.length > 0 && (
         <div className="catalog-table-wrap">
           <table className="catalog-table catalog-runs">
             <thead>
               <tr>
-                <th>Started</th>
-                <th>Order</th>
-                <th>Disks</th>
-                <th>Took</th>
-                <th>Result</th>
-                <th>Numbers</th>
+                <th>Inicio</th>
+                <th>Orden</th>
+                <th>Discos</th>
+                <th>Duración</th>
+                <th>Resultado</th>
+                <th>Números</th>
               </tr>
             </thead>
             <tbody>
@@ -354,7 +358,7 @@ function RunsHistory() {
                     <td>{ORDER_NAMES[run.command] || run.command}</td>
                     <td>
                       {runDisks(run)}
-                      {run.target && run.command !== 'renombrar' && (
+                      {run.target && !['renombrar', 'enviar'].includes(run.command) && (
                         <div className="catalog-muted catalog-small">{run.target}</div>
                       )}
                     </td>
@@ -401,7 +405,7 @@ function CatalogCommands({ volumes: givenVolumes, showVolumes = true, showRuns =
     let mounted = true;
     api.get('/catalog/volumes')
       .then((response) => mounted && setLoadedVolumes(response.data))
-      .catch((error) => mounted && setLoadError(apiErrorMessage(error, 'Could not load the catalogued disks')));
+      .catch((error) => mounted && setLoadError(apiErrorMessage(error, 'No se han podido cargar los discos catalogados')));
     return () => { mounted = false; };
   }, [givenVolumes]);
 
@@ -421,13 +425,13 @@ function CatalogCommands({ volumes: givenVolumes, showVolumes = true, showRuns =
     <div className="catalog-commands">
       {showVolumes && (
         <section className="card">
-          <h3><HardDrive size={22} /> Catalogued disks</h3>
+          <h3><HardDrive size={22} /> Discos catalogados</h3>
           {loadError ? <p className="catalog-warn">{loadError}</p> : <VolumesTable volumes={volumes} />}
         </section>
       )}
 
       <section className="card">
-        <h3><Terminal size={22} /> catalog.py commands</h3>
+        <h3><Terminal size={22} /> Órdenes de catalog.py</h3>
         <div className="catalog-tabs" role="tablist">
           {ORDERS.map((o) => (
             <button
@@ -448,24 +452,24 @@ function CatalogCommands({ volumes: givenVolumes, showVolumes = true, showRuns =
           {order === 'escanear' && (
             <>
               <label>
-                Drive or folder
+                Unidad o carpeta
                 <input className="input" placeholder="E:\" value={form.path} onChange={(e) => set({ path: e.target.value })} />
               </label>
               <label>
-                Disk
+                Disco
                 <select className="input" value={form.disk} onChange={(e) => set({ disk: e.target.value })}>
-                  <option value={NEW_DISK}>New disk (first scan)…</option>
+                  <option value={NEW_DISK}>Disco nuevo (primer escaneo)…</option>
                   {names.map((name) => <option key={name} value={name}>{name}</option>)}
                 </select>
               </label>
               {form.disk === NEW_DISK && (
                 <>
                   <label>
-                    Name for the new disk
+                    Nombre del disco nuevo
                     <input className="input" placeholder="WD 4TB azul" value={form.newName} onChange={(e) => set({ newName: e.target.value })} />
                   </label>
                   <label>
-                    Role
+                    Función
                     <select className="input" value={form.role} onChange={(e) => set({ role: e.target.value })}>
                       {ROLES.map((role) => <option key={role} value={role}>{role}</option>)}
                     </select>
@@ -473,20 +477,20 @@ function CatalogCommands({ volumes: givenVolumes, showVolumes = true, showRuns =
                 </>
               )}
               <label>
-                Files at a time
+                Archivos a la vez
                 <input
                   className="input"
                   type="number"
                   min="1"
                   max="32"
-                  placeholder="default (8); 2-4 for a slow hard disk"
+                  placeholder="por defecto (8); 2-4 si es un disco duro lento"
                   value={form.threads}
                   onChange={(e) => set({ threads: e.target.value })}
                 />
               </label>
               <label className="catalog-check">
                 <input type="checkbox" checked={form.screenOn} onChange={(e) => set({ screenOn: e.target.checked })} />
-                Keep the screen on (only if the PC still sleeps when the screen turns off)
+                Mantener la pantalla encendida (solo si el PC se suspende igualmente al apagarse la pantalla)
               </label>
             </>
           )}
@@ -494,19 +498,19 @@ function CatalogCommands({ volumes: givenVolumes, showVolumes = true, showRuns =
           {order === 'comparar' && (
             <>
               <label>
-                Disk A
-                <DiskSelect value={form.diskA} onChange={(diskA) => set({ diskA })} names={names} placeholder="Choose a disk…" />
+                Disco A
+                <DiskSelect value={form.diskA} onChange={(diskA) => set({ diskA })} names={names} placeholder="Elige un disco…" />
               </label>
               <label>
-                Only this folder of A (optional)
+                Solo esta carpeta de A (opcional)
                 <input className="input" placeholder="Fotos" value={form.inA} onChange={(e) => set({ inA: e.target.value })} />
               </label>
               <label>
-                Disk B
-                <DiskSelect value={form.diskB} onChange={(diskB) => set({ diskB })} names={names} placeholder="Choose a disk…" />
+                Disco B
+                <DiskSelect value={form.diskB} onChange={(diskB) => set({ diskB })} names={names} placeholder="Elige un disco…" />
               </label>
               <label>
-                Only this folder of B (optional)
+                Solo esta carpeta de B (opcional)
                 <input className="input" placeholder="Backup\Fotos" value={form.inB} onChange={(e) => set({ inB: e.target.value })} />
               </label>
             </>
@@ -515,7 +519,7 @@ function CatalogCommands({ volumes: givenVolumes, showVolumes = true, showRuns =
           {order === 'cobertura' && (
             <>
               <fieldset className="catalog-fieldset">
-                <legend>Disks (none ticked = every disk except the &quot;trabajo&quot; ones)</legend>
+                <legend>Discos (sin marcar ninguno = todos menos los de &quot;trabajo&quot;)</legend>
                 {names.map((name) => (
                   <label key={name} className="catalog-check">
                     <input type="checkbox" checked={form.coverageDisks.includes(name)} onChange={() => toggleCoverageDisk(name)} />
@@ -525,7 +529,7 @@ function CatalogCommands({ volumes: givenVolumes, showVolumes = true, showRuns =
               </fieldset>
               <label className="catalog-check">
                 <input type="checkbox" checked={form.allFiles} onChange={(e) => set({ allFiles: e.target.checked })} />
-                Also files that are not photos or videos
+                También los archivos que no son fotos ni vídeos
               </label>
             </>
           )}
@@ -534,19 +538,19 @@ function CatalogCommands({ volumes: givenVolumes, showVolumes = true, showRuns =
             <>
               <label className="catalog-check">
                 <input type="checkbox" checked={form.singleCopy} onChange={(e) => set({ singleCopy: e.target.checked })} />
-                Save a CSV with the photos that are on a single disk
+                Guardar un CSV con las fotos que están en un solo disco
               </label>
               {form.singleCopy && (
                 <label className="catalog-check">
                   <input type="checkbox" checked={form.allFiles} onChange={(e) => set({ allFiles: e.target.checked })} />
-                  Also videos and other files
+                  También los vídeos y otros archivos
                 </label>
               )}
             </>
           )}
         </div>
 
-        <p className="catalog-hint">Open a console in the <code>backend</code> folder and paste:</p>
+        <p className="catalog-hint">Abre una consola en la carpeta <code>backend</code> y pega:</p>
         <div className="catalog-command">
           <code>{command}</code>
           <CopyButton text={command} />

@@ -85,7 +85,7 @@ const formatMegapixels = (pixels) => {
 function describeResolution(photo, largestPixels, allSameSize) {
   const pixels = pixelCount(photo);
   if (!pixels || !largestPixels) {
-    return { kind: 'unknown', label: 'Unknown size' };
+    return { kind: 'unknown', label: 'Tamaño desconocido' };
   }
 
   const megapixels = formatMegapixels(pixels);
@@ -95,13 +95,13 @@ function describeResolution(photo, largestPixels, allSameSize) {
 
   const ratio = pixels / largestPixels;
   if (ratio >= 0.98) {
-    return { kind: 'largest', label: `${megapixels} · Largest` };
+    return { kind: 'largest', label: `${megapixels} · La mayor` };
   }
 
   const percent = Math.max(1, Math.round(ratio * 100));
   return {
     kind: ratio < 0.5 ? 'small' : 'smaller',
-    label: `${megapixels} · ${percent}% of largest`
+    label: `${megapixels} · ${percent}% de la mayor`
   };
 }
 
@@ -113,16 +113,16 @@ function detectMessagingCopy(photo, resolution) {
   }
   if (photo.is_whatsapp) {
     return {
-      label: 'WhatsApp · no EXIF',
-      title: 'Sent or received by WhatsApp: compressed, and without camera, exact time or GPS'
+      label: 'WhatsApp · sin EXIF',
+      title: 'Enviada o recibida por WhatsApp: comprimida, y sin cámara, hora exacta ni GPS'
     };
   }
 
   const longSide = Math.max(photo.width || 0, photo.height || 0);
   if (resolution.kind === 'small' && longSide > 0 && longSide <= 1600) {
     return {
-      label: 'WhatsApp? · no EXIF',
-      title: 'Small and without EXIF: probably a copy sent through WhatsApp or another messenger'
+      label: '¿WhatsApp? · sin EXIF',
+      title: 'Pequeña y sin EXIF: seguramente una copia enviada por WhatsApp u otra aplicación de mensajería'
     };
   }
 
@@ -135,11 +135,11 @@ const cardKeys = (cards) => cards.map(({ photo, number }, index) => (
 ));
 
 // Above the photos when the group mixes originals and WhatsApp copies: which is which, and a
-// warning while the selection has only copies ("Keep selected" would then delete the originals)
+// warning while the selection has only copies ("Conservar las seleccionadas" would then delete the originals)
 function OriginalsNotice({ originals, copies, onlyCopiesSelected, deleteLabel }) {
-  const kept = ['date'];
+  const kept = ['fecha'];
   if (originals.some(({ photo }) => photo.camera_model)) {
-    kept.push('camera');
+    kept.push('cámara');
   }
   if (originals.some(({ photo }) => photo.gps_latitude != null)) {
     kept.push('GPS');
@@ -148,13 +148,13 @@ function OriginalsNotice({ originals, copies, onlyCopiesSelected, deleteLabel })
     <div className={`originals-notice ${onlyCopiesSelected ? 'is-warning' : ''}`} role="status">
       <AlertTriangle size={18} />
       <span>
-        {cardKeys(originals)} <strong>original</strong> with EXIF ({kept.join(', ')})
+        {cardKeys(originals)} <strong>original</strong> con EXIF ({kept.join(', ')})
         {' · '}
-        {cardKeys(copies)} <strong>WhatsApp copy</strong>, compressed and without EXIF
+        {cardKeys(copies)} <strong>copia de WhatsApp</strong>, comprimida y sin EXIF
       </span>
       {onlyCopiesSelected && (
         <strong>
-          Only the copy is selected: <kbd>0</kbd> would {deleteLabel.toLowerCase()} the original
+          Solo está seleccionada la copia: <kbd>0</kbd> {deleteLabel.toLowerCase()}ía el original
         </strong>
       )}
     </div>
@@ -172,11 +172,11 @@ export function projectSource(folderId) {
     backPath: `/gallery/${folderId}`,
     webVersions: true,
     labels: {
-      title: 'Find and Remove Duplicates',
-      delete: 'Delete',
-      deleted: 'Deleted',
-      back: 'Back to Gallery',
-      emptyText: 'All photos in this folder appear to be unique!',
+      title: 'Buscar y quitar duplicados',
+      delete: 'Borrar',
+      deleted: 'Borradas',
+      back: 'Volver a la galería',
+      emptyText: '¡Parece que todas las fotos de esta carpeta son únicas!',
     },
     imageSrc: (photo, web) => photosAPI.getFile(photo.id, false, web, photo.phash),
     fallbackSrc: null,
@@ -327,8 +327,8 @@ export function DuplicateReview({ source }) {
       if (isCancelled()) {
         return;
       }
-      console.error('Error loading groups:', error);
-      toast.error(apiErrorMessage(error, 'Error loading similar photos'));
+      console.error('Error al cargar los grupos:', error);
+      toast.error(apiErrorMessage(error, 'No se han podido cargar las fotos parecidas'));
     } finally {
       if (!isCancelled()) {
         setLoading(false);
@@ -377,16 +377,16 @@ export function DuplicateReview({ source }) {
           }
           : group
       )));
-      console.error('Error deleting photos:', firstError);
-      toast.error(apiErrorMessage(firstError, `Could not ${labels.delete.toLowerCase()} ${failedIds.length} photo(s)`));
+      console.error('Error al borrar fotos:', firstError);
+      toast.error(apiErrorMessage(firstError, `No se han podido ${labels.delete.toLowerCase()} ${failedIds.length} foto(s)`));
       return;
     }
 
     try {
       await source.markReviewed({ id: action.groupId, photos: action.groupPhotos });
     } catch (error) {
-      console.error('Error marking group as reviewed:', error);
-      toast.error(apiErrorMessage(error, 'Error marking group as reviewed'));
+      console.error('Error al marcar el grupo como revisado:', error);
+      toast.error(apiErrorMessage(error, 'No se ha podido marcar el grupo como revisado'));
     }
   }, [source, labels, toast]);
 
@@ -640,7 +640,7 @@ export function DuplicateReview({ source }) {
 
   const handleDeleteSelected = () => {
     if (selectedInGroup.length === 0) {
-      toast.info('Select at least one photo to delete');
+      toast.info('Selecciona al menos una foto para borrar');
       return;
     }
     scheduleDelete(selectedInGroup);
@@ -648,7 +648,7 @@ export function DuplicateReview({ source }) {
 
   const handleDeleteOthers = () => {
     if (selectedInGroup.length === 0) {
-      toast.info('Press the number of the photo to keep first');
+      toast.info('Pulsa antes el número de la foto que se queda');
       return;
     }
 
@@ -657,7 +657,7 @@ export function DuplicateReview({ source }) {
       .map((photo) => photo.id);
 
     if (othersToDelete.length === 0) {
-      toast.info('No other photos to delete');
+      toast.info('No hay otras fotos que borrar');
       return;
     }
     scheduleDelete(othersToDelete);
@@ -668,8 +668,8 @@ export function DuplicateReview({ source }) {
       await source.markReviewed(currentGroup);
       moveToNextGroup();
     } catch (error) {
-      console.error('Error skipping group:', error);
-      toast.error(apiErrorMessage(error, 'Error skipping group'));
+      console.error('Error al saltar el grupo:', error);
+      toast.error(apiErrorMessage(error, 'No se ha podido saltar el grupo'));
     }
   };
 
@@ -756,7 +756,7 @@ export function DuplicateReview({ source }) {
       <div className="compare-loading">
         <Loader className="spinner" size={48} />
         <p>
-          Analyzing photos for similarities...
+          Buscando parecidos entre las fotos…
           {analysisProgress !== null && ` ${analysisProgress}%`}
         </p>
       </div>
@@ -766,7 +766,7 @@ export function DuplicateReview({ source }) {
   if (groups.length === 0) {
     return (
       <div className="compare-empty">
-        <h2>No Similar Photos Found</h2>
+        <h2>No hay fotos parecidas</h2>
         <p>{labels.emptyText}</p>
         <button className="btn btn-primary" onClick={() => navigate(source.backPath)}>
           {labels.back}
@@ -783,7 +783,7 @@ export function DuplicateReview({ source }) {
       <div className="compare-header">
         <button className="btn btn-secondary btn-compact" onClick={leavePage}>
           <ArrowLeft size={18} />
-          Back
+          Volver
         </button>
 
         <h2>{labels.title}</h2>
@@ -841,14 +841,14 @@ export function DuplicateReview({ source }) {
               <span>{labels.deleted} {pending.photos.map((photo) => photo.number).join(', ')}</span>
               <button className="btn btn-secondary btn-compact" onClick={undoPending}>
                 <Undo2 size={16} />
-                Undo <kbd>Z</kbd>
+                Deshacer <kbd>Z</kbd>
               </button>
             </div>
             <div className="undo-countdown" style={{ animationDuration: `${UNDO_MS}ms` }} />
           </div>
         ) : currentGroup && (
           <div className="compare-stats">
-            {currentPhotos.length} similar · <kbd>1</kbd>{lastKey > 1 && <>–<kbd>{lastKey}</kbd></>} pick the one to keep
+            {currentPhotos.length} parecidas · <kbd>1</kbd>{lastKey > 1 && <>–<kbd>{lastKey}</kbd></>} elige la que se queda
           </div>
         )}
       </div>
@@ -865,7 +865,7 @@ export function DuplicateReview({ source }) {
       <div className="compare-content" ref={contentRef}>
         {isDone ? (
           <div className="compare-done">
-            <h2>All groups reviewed!</h2>
+            <h2>¡Todos los grupos revisados!</h2>
             <button className="btn btn-primary" onClick={leavePage}>
               {labels.back}
             </button>
@@ -907,10 +907,10 @@ export function DuplicateReview({ source }) {
                         className={`card-version-btn ${showingWeb ? 'is-web' : ''}`}
                         onClick={(event) => handleTogglePhotoVersion(event, photo)}
                         disabled={!photo.has_web}
-                        title={photo.has_web ? 'Toggle Web/Original' : 'Web version not available'}
+                        title={photo.has_web ? 'Cambiar entre web y original' : 'No hay versión web'}
                       >
                         {showingWeb ? <Monitor size={14} /> : <FileImage size={14} />}
-                        {showingWeb ? 'Web' : (messagingCopy ? 'Full size' : 'Original')}
+                        {showingWeb ? 'Web' : (messagingCopy ? 'Tamaño completo' : 'Original')}
                       </button>
                     )}
 
@@ -943,7 +943,7 @@ export function DuplicateReview({ source }) {
                         {resolution.label}
                       </span>
                       {isMixedGroup && photo.has_exif && (
-                        <span className="original-badge" title="Keeps what the camera wrote: date, camera, GPS">
+                        <span className="original-badge" title="Conserva lo que escribió la cámara: fecha, cámara y GPS">
                           <Camera size={13} /> Original · EXIF
                         </span>
                       )}
@@ -953,13 +953,13 @@ export function DuplicateReview({ source }) {
                         </span>
                       )}
                       {photo.is_favorite && (
-                        <span className="favorite-badge" title="Marked as favorite">
-                          <Star size={12} fill="currentColor" /> Favorite
+                        <span className="favorite-badge" title="Marcada como favorita">
+                          <Star size={12} fill="currentColor" /> Favorita
                         </span>
                       )}
                       {source.fallbackSrc && fallbackIds.has(photo.id) && (
-                        <span className="messaging-badge" title="The original cannot be shown here: this is its thumbnail">
-                          Thumbnail
+                        <span className="messaging-badge" title="El original no se puede mostrar aquí: esta es su miniatura">
+                          Miniatura
                         </span>
                       )}
                     </div>
@@ -998,22 +998,22 @@ export function DuplicateReview({ source }) {
           disabled={currentGroupIdx === 0}
         >
           <ChevronLeft size={18} />
-          Previous <kbd>←</kbd>
+          Anterior <kbd>←</kbd>
         </button>
 
         <button
           className={`btn btn-secondary btn-compact loupe-btn ${loupeOn ? 'active' : ''}`}
           onClick={toggleLoupe}
           disabled={!currentGroup}
-          title="Magnify the same spot of every photo. Wheel or +/- to zoom"
+          title="Ampliar el mismo punto de todas las fotos. Rueda o +/- para el aumento"
         >
           <ZoomIn size={18} />
-          Loupe{loupeOn && ` ${LOUPE_ZOOM_LEVELS[zoomIndex]}×`} <kbd>L</kbd>
+          Lupa{loupeOn && ` ${LOUPE_ZOOM_LEVELS[zoomIndex]}×`} <kbd>L</kbd>
         </button>
 
         <button className="btn btn-info btn-compact" onClick={handleSkipGroup} disabled={!currentGroup}>
           <SkipForward size={18} />
-          Skip group <kbd>S</kbd>
+          Saltar grupo <kbd>S</kbd>
         </button>
 
         <button
@@ -1022,7 +1022,7 @@ export function DuplicateReview({ source }) {
           disabled={selectedInGroup.length === 0}
         >
           <Trash2 size={18} />
-          {labels.delete} selected ({selectedInGroup.length}) <kbd>Del</kbd>
+          {labels.delete} las seleccionadas ({selectedInGroup.length}) <kbd>Supr</kbd>
         </button>
 
         <button
@@ -1031,7 +1031,7 @@ export function DuplicateReview({ source }) {
           disabled={selectedInGroup.length === 0}
         >
           <Trash2 size={18} />
-          Keep selected, {labels.delete.toLowerCase()} others <kbd>0</kbd>
+          Conservar las seleccionadas, {labels.delete.toLowerCase()} las demás <kbd>0</kbd>
         </button>
 
         <button
@@ -1039,7 +1039,7 @@ export function DuplicateReview({ source }) {
           onClick={() => goToGroup(currentGroupIdx + 1)}
           disabled={currentGroupIdx >= groups.length - 1}
         >
-          Next <kbd>→</kbd>
+          Siguiente <kbd>→</kbd>
           <ChevronRight size={18} />
         </button>
       </div>

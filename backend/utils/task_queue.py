@@ -95,7 +95,7 @@ class BackgroundTaskQueue:
             self.tasks[task_id] = task
             self._cleanup_old_tasks()
 
-        logger.info(f"Task enqueued: {name} (ID: {task_id})")
+        logger.info(f"Tarea en cola: {name} (ID: {task_id})")
         self._executor.submit(self._run_task, task)
 
         return task_id
@@ -110,7 +110,7 @@ class BackgroundTaskQueue:
         task.started_at = datetime.now(timezone.utc)
 
         try:
-            logger.info(f"Task started: {task.name} (ID: {task.id})")
+            logger.info(f"Tarea empezada: {task.name} (ID: {task.id})")
 
             kwargs = dict(task.kwargs)
             if "task" in inspect.signature(task.func).parameters:
@@ -121,13 +121,13 @@ class BackgroundTaskQueue:
             if not task.is_cancelled:
                 task.status = TaskStatus.COMPLETED
                 task.progress = 100
-            logger.info(f"Task {task.status.value}: {task.name} (ID: {task.id})")
+            logger.info(f"Tarea terminada ({task.status.value}): {task.name} (ID: {task.id})")
 
         except Exception as e:
             task.error = str(e)
             if not task.is_cancelled:
                 task.status = TaskStatus.FAILED
-            logger.exception(f"Task failed: {task.name} (ID: {task.id})")
+            logger.exception(f"Tarea fallida: {task.name} (ID: {task.id})")
 
         finally:
             task.completed_at = datetime.now(timezone.utc)
@@ -152,7 +152,7 @@ class BackgroundTaskQueue:
             if not task or task.status in FINISHED_STATUSES:
                 return False
             task.status = TaskStatus.CANCELLED
-        logger.info(f"Task cancelled: {task.name} (ID: {task.id})")
+        logger.info(f"Tarea cancelada: {task.name} (ID: {task.id})")
 
         return True
 

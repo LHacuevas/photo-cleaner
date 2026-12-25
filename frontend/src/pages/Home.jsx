@@ -1,9 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bookmark, Folder, FolderOpen, HardDrive, Image, Star, Trash2, Loader } from 'lucide-react';
-import { apiErrorMessage, foldersAPI } from '../services/api';
+import { Bookmark, Folder, FolderOpen, HardDrive, HardDriveUpload, Image, RefreshCw, Star, Trash2, Loader } from 'lucide-react';
+import { apiErrorMessage, catalogAPI, foldersAPI } from '../services/api';
 import { useToast } from '../components/Toast';
 import FolderBrowser from '../components/FolderBrowser';
+import NewPhotosNotice from '../components/NewPhotosNotice';
+import ProjectBackupDialog from '../components/ProjectBackupDialog';
+import ProjectBackupState, { backupClass } from '../components/ProjectBackupState';
+import ProjectSizes from '../components/ProjectSizes';
+import useBackgroundTask from '../hooks/useBackgroundTask';
 import { readReviewPosition } from '../utils/reviewPosition';
 import './Home.css';
 
@@ -16,6 +21,9 @@ function Home() {
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [browsing, setBrowsing] = useState(false);
+  const [sending, setSending] = useState(null);   // project being sent to the backup disks
+  const check = useBackgroundTask();              // comparing every project with the backup disks
+  const { setTaskId: setCheckId } = check;
 
   useEffect(() => {
     const loadFolders = async () => {
@@ -24,9 +32,9 @@ function Home() {
         const response = await foldersAPI.list();
         setFolders(response.data);
       } catch (error) {
-        console.error('Error loading folders:', error);
+        console.error('Error al cargar las carpetas:', error);
         // Usually the backend is not running: say so right away, not on the first scan
-        toast.error(apiErrorMessage(error, 'Error loading projects'));
+        toast.error(apiErrorMessage(error, 'No se han podido cargar los proyectos'));
       } finally {
         setLoading(false);
       }
@@ -34,12 +42,44 @@ function Home() {
     loadFolders();
   }, [toast]);
 
+  // The cards again, without the loading screen: how much of each project is on the disks may have changed
+  const refreshFolders = useCallback(async () => {
+    try {
+      setFolders((await foldersAPI.list()).data);
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'No se han podido cargar los proyectos'));
+    }
+  }, [toast]);
+
+  const handleCheckBackups = async () => {
+    try {
+      setCheckId((await catalogAPI.projectCheck()).data.task_id);
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'No se han podido comprobar los backups'));
+    }
+  };
+
+  useEffect(() => {
+    if (check.status === 'completed' && check.result) {
+      refreshFolders();
+      if (check.result.errors.length > 0) {
+        toast.error(`No se han podido comprobar todos los proyectos\n${check.result.errors.join('\n')}`);
+      }
+    }
+  }, [check.status, check.result, refreshFolders, toast]);
+
+  useEffect(() => {
+    if (check.error) {
+      toast.error(`No se han podido comprobar los backups\n${check.error}`);
+    }
+  }, [check.error, toast]);
+
   const handleScanFolder = async () => {
     if (scanning) {
       return; // Enter pressed again while a scan is running
     }
     if (!folderPath.trim()) {
-      toast.info('Enter a folder path');
+      toast.info('Escribe la ruta de una carpeta');
       return;
     }
 
@@ -48,18 +88,18 @@ function Home() {
       const response = await foldersAPI.scan(folderPath, recursive);
       
       const analysisNote = response.data.analysis_task_id
-        ? '\n\nDates, camera info and duplicate detection are being computed in the background.'
+        ? '\n\nLas fechas, los datos de la cámara y los duplicados se están calculando en segundo plano.'
         : '';
       const removedNote = response.data.removed_photos
-        ? `\nNo longer on disk (removed): ${response.data.removed_photos}`
+        ? `\nYa no están en el disco (quitadas): ${response.data.removed_photos}`
         : '';
-      toast.success(`Folder scanned\nPhotos: ${response.data.total_photos}\nNew: ${response.data.new_photos}${removedNote}${analysisNote}`);
+      toast.success(`Carpeta escaneada\nFotos: ${response.data.total_photos}\nNuevas: ${response.data.new_photos}${removedNote}${analysisNote}`);
       
       // Navigate to gallery
       navigate(`/gallery/${response.data.folder_id}`);
     } catch (error) {
-      console.error('Error scanning folder:', error);
-      toast.error(apiErrorMessage(error, 'Error scanning folder. Check the path and try again.'));
+      console.error('Error al escanear la carpeta:', error);
+      toast.error(apiErrorMessage(error, 'No se ha podido escanear la carpeta. Comprueba la ruta y vuelve a intentarlo.'));
     } finally {
       setScanning(false);
     }
@@ -74,30 +114,30 @@ function Home() {
       <div className="header">
         <h1>📸 Photo Cleaner</h1>
         <div className="header-stats">
-          <span>{folders.length} projects</span>
+          <span>{folders.length} proyectos</span>
           <button type="button" className="btn btn-secondary" onClick={() => navigate('/archive')}>
             <HardDrive size={18} />
-            Archive catalog
+            Catálogo del archivo
           </button>
         </div>
       </div>
 
       <div className="home-content">
         <div className="hero-section">
-          <h2>Organize Your Photos Like a Pro</h2>
-          <p>Fast, local, and powerful photo management for massive archives</p>
+          <h2>Organiza tus fotos como un profesional</h2>
+          <p>Gestión de fotos rápida, local y potente para archivos enormes</p>
         </div>
 
         <div className="scan-section card">
           <h3>
             <Folder size={24} />
-            Start New Project
+            Empezar un proyecto nuevo
           </h3>
           <div className="scan-input-group">
             <input
               type="text"
               className="input"
-              placeholder="Enter folder path (e.g., C:\Photos\Vacation2024)"
+              placeholder="Escribe la ruta de la carpeta (p. ej., C:\Fotos\Vacaciones2024)"
               value={folderPath}
               onChange={(e) => setFolderPath(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleScanFolder()}
@@ -108,7 +148,7 @@ function Home() {
               disabled={scanning}
             >
               <FolderOpen size={20} />
-              Browse…
+              Examinar…
             </button>
             <button
               className="btn btn-primary"
@@ -118,10 +158,10 @@ function Home() {
               {scanning ? (
                 <>
                   <Loader className="animate-spin" size={20} />
-                  Scanning...
+                  Escaneando…
                 </>
               ) : (
-                'Scan Folder'
+                'Escanear carpeta'
               )}
             </button>
           </div>
@@ -131,10 +171,10 @@ function Home() {
               checked={recursive}
               onChange={(e) => setRecursive(e.target.checked)}
             />
-            Include subfolders
+            Incluir subcarpetas
           </label>
           <p className="hint">
-            💡 The app will create subfolders: thumbs, web, cancellate (deleted), preferite (favorites)
+            💡 La aplicación creará estas subcarpetas: thumbs (miniaturas), web, cancellate (borradas), preferite (favoritas)
           </p>
         </div>
 
@@ -149,19 +189,42 @@ function Home() {
           />
         )}
 
+        {sending && (
+          <ProjectBackupDialog
+            folderId={sending.id}
+            name={sending.name}
+            onClose={() => {
+              setSending(null);
+              refreshFolders();
+            }}
+          />
+        )}
+
         {loading ? (
           <div className="loading-state">
             <div className="spinner"></div>
-            <p>Loading projects...</p>
+            <p>Cargando proyectos…</p>
           </div>
         ) : folders.length > 0 ? (
           <div className="projects-section">
-            <h3>Recent Projects</h3>
+            <div className="projects-head">
+              <h3>Proyectos recientes</h3>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleCheckBackups}
+                disabled={check.isRunning}
+                title="Compara todos los proyectos con los discos de backup. No copia nada; la primera vez tarda, porque lee los proyectos enteros"
+              >
+                <RefreshCw className={check.isRunning ? 'animate-spin' : ''} size={16} />
+                {check.isRunning ? `Comprobando los backups… ${check.progress}%` : 'Comprobar los backups'}
+              </button>
+            </div>
             <div className="projects-grid">
               {folders.map((folder) => (
                 <div
                   key={folder.id}
-                  className="project-card card"
+                  className={`project-card card ${backupClass(folder.backup)}`}
                   onClick={() => handleOpenFolder(folder.id)}
                 >
                   <div className="project-header">
@@ -171,28 +234,43 @@ function Home() {
                   <div className="project-stats">
                     <div className="stat">
                       <Image size={16} />
-                      <span>{folder.total_photos} photos</span>
+                      <span>{folder.total_photos} fotos</span>
                     </div>
                     {(() => {
                       const position = readReviewPosition(folder.id);
                       return position && folder.total_photos > 0 && (
-                        <div className="stat" title="Where you left off reviewing (opening the folder resumes there)">
+                        <div className="stat" title="Por dónde ibas revisando (al abrir la carpeta sigue ahí)">
                           <Bookmark size={16} />
                           <span>
-                            At {Math.min(position.index + 1, folder.total_photos)} / {folder.total_photos}
+                            Por la {Math.min(position.index + 1, folder.total_photos)} / {folder.total_photos}
                           </span>
                         </div>
                       );
                     })()}
                     <div className="stat">
                       <Star size={16} />
-                      <span>{folder.favorites_count || 0} favorites</span>
+                      <span>{folder.favorites_count || 0} favoritas</span>
                     </div>
                     <div className="stat">
                       <Trash2 size={16} />
-                      <span>{folder.deleted_count || 0} deleted</span>
+                      <span>{folder.deleted_count || 0} borradas</span>
                     </div>
                   </div>
+                  <NewPhotosNotice folderId={folder.id} className="project-new" onUpdated={refreshFolders} />
+                  <ProjectSizes folderId={folder.id} />
+                  <ProjectBackupState backup={folder.backup} />
+                  <button
+                    type="button"
+                    className="btn btn-secondary project-send"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSending(folder);
+                    }}
+                    title="Copiar este proyecto a los discos de backup"
+                  >
+                    <HardDriveUpload size={16} />
+                    Enviar a los backups
+                  </button>
                   <div className="project-path">{folder.path}</div>
                 </div>
               ))}
@@ -201,31 +279,31 @@ function Home() {
         ) : (
           <div className="empty-state card">
             <Folder size={64} opacity={0.3} />
-            <h3>No Projects Yet</h3>
-            <p>Start by scanning a folder containing your photos</p>
+            <h3>Todavía no hay proyectos</h3>
+            <p>Empieza escaneando una carpeta que tenga fotos</p>
           </div>
         )}
 
         <div className="features-grid">
           <div className="feature-card">
             <div className="feature-icon">⚡</div>
-            <h4>Lightning Fast</h4>
-            <p>Handle 50,000+ photos with smooth navigation</p>
+            <h4>Rapidísimo</h4>
+            <p>Más de 50.000 fotos con una navegación fluida</p>
           </div>
           <div className="feature-card">
             <div className="feature-icon">🔍</div>
-            <h4>Smart Detection</h4>
-            <p>Find duplicates and similar photos automatically</p>
+            <h4>Detección inteligente</h4>
+            <p>Encuentra solo los duplicados y las fotos parecidas</p>
           </div>
           <div className="feature-card">
             <div className="feature-icon">⭐</div>
-            <h4>Non-Destructive</h4>
-            <p>Nothing is permanently deleted until you want it</p>
+            <h4>No destructivo</h4>
+            <p>No se borra nada definitivamente hasta que tú quieras</p>
           </div>
           <div className="feature-card">
             <div className="feature-icon">🌐</div>
-            <h4>Web Optimization</h4>
-            <p>Generate lightweight versions for sharing</p>
+            <h4>Versiones web</h4>
+            <p>Genera versiones ligeras para compartir</p>
           </div>
         </div>
       </div>

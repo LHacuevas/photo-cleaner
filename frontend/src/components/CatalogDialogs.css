@@ -103,6 +103,44 @@
   gap: 0.4rem;
 }
 
+.dialog-state {
+  border: 1px solid;
+  border-radius: 8px;
+  padding: 0.6rem 0.9rem;
+}
+
+.dialog-state svg {
+  vertical-align: -2px;
+}
+
+.dialog-state-complete,
+.project-card.dialog-state-complete {
+  background: #12331d;
+  border-color: #3a9a58;
+}
+
+.dialog-state-partial,
+.project-card.dialog-state-partial {
+  background: #3d290c;
+  border-color: #cf8a1f;
+}
+
+.dialog-state-none,
+.project-card.dialog-state-none {
+  background: #401717;
+  border-color: #c64a4a;
+}
+
+.dialog-plan > .dialog-target {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.dialog-state-label {
+  margin-left: auto;
+  font-weight: 600;
+}
+
 .dialog-plan ul {
   padding-left: 1.2rem;
   display: flex;
@@ -110,7 +148,8 @@
   gap: 0.2rem;
 }
 
-.dialog-plan .archive-chip {
+.dialog-plan .archive-chip,
+.dialog-plan .dialog-discard {
   align-self: flex-start;
 }
 

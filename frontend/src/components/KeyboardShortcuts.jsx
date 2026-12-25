@@ -28,7 +28,7 @@ function KeyboardShortcuts() {
     <div className="keyboard-shortcuts-overlay" onClick={() => setIsOpen(false)}>
       <div className="keyboard-shortcuts-modal" onClick={(e) => e.stopPropagation()}>
         <div className="shortcuts-header">
-          <h2>⌨️ Keyboard Shortcuts</h2>
+          <h2>⌨️ Atajos de teclado</h2>
           <button className="close-btn" onClick={() => setIsOpen(false)}>
             <X size={24} />
           </button>
@@ -36,109 +36,109 @@ function KeyboardShortcuts() {
 
         <div className="shortcuts-content">
           <div className="shortcuts-section">
-            <h3>Gallery Navigation</h3>
+            <h3>Galería</h3>
             <div className="shortcuts-list">
               <div className="shortcut-item">
                 <kbd>←</kbd>
-                <span>Previous photo</span>
+                <span>Foto anterior</span>
               </div>
               <div className="shortcut-item">
                 <kbd>→</kbd>
-                <span>Next photo</span>
+                <span>Foto siguiente</span>
               </div>
               <div className="shortcut-item">
-                <kbd>PgUp</kbd>
-                <span>Back one page of thumbnails</span>
+                <kbd>Re Pág</kbd>
+                <span>Retroceder una página de miniaturas</span>
               </div>
               <div className="shortcut-item">
-                <kbd>PgDn</kbd>
-                <span>Forward one page of thumbnails</span>
+                <kbd>Av Pág</kbd>
+                <span>Avanzar una página de miniaturas</span>
               </div>
               <div className="shortcut-item">
-                <kbd>Home</kbd>
-                <span>First photo (End: last)</span>
+                <kbd>Inicio</kbd>
+                <span>Primera foto (Fin: la última)</span>
               </div>
               <div className="shortcut-item">
                 <kbd>F</kbd>
-                <span>Toggle favorite (also *)</span>
+                <span>Marcar o desmarcar favorita (también *)</span>
               </div>
               <div className="shortcut-item">
                 <kbd>D</kbd>
-                <span>Delete photo (also Del)</span>
+                <span>Borrar la foto (también Supr)</span>
               </div>
               <div className="shortcut-item">
                 <kbd>R</kbd>
-                <span>Rotate 90° clockwise</span>
+                <span>Girar 90° a la derecha</span>
               </div>
               <div className="shortcut-item">
                 <kbd>H</kbd>
-                <span>Flip horizontally</span>
+                <span>Voltear en horizontal</span>
               </div>
               <div className="shortcut-item">
                 <kbd>V</kbd>
-                <span>Switch original / web version</span>
+                <span>Cambiar entre original y versión web</span>
               </div>
               <div className="shortcut-item">
                 <kbd>M</kbd>
-                <span>Show photo on the map</span>
+                <span>Ver la foto en el mapa</span>
               </div>
               <div className="shortcut-item">
                 <kbd>L</kbd>
-                <span>Loupe: magnify the spot under the pointer</span>
+                <span>Lupa: ampliar el punto bajo el cursor</span>
               </div>
               <div className="shortcut-item">
                 <kbd>+ / −</kbd>
-                <span>Loupe zoom (or mouse wheel)</span>
+                <span>Aumento de la lupa (o rueda del ratón)</span>
               </div>
               <div className="shortcut-item">
-                <kbd>Ctrl+Click</kbd>
-                <span>Select thumbnails for batch actions</span>
+                <kbd>Ctrl+clic</kbd>
+                <span>Seleccionar miniaturas para acciones por lotes</span>
               </div>
             </div>
           </div>
 
           <div className="shortcuts-section">
-            <h3>Compare Mode</h3>
+            <h3>Duplicados</h3>
             <div className="shortcuts-list">
               <div className="shortcut-item">
                 <kbd>1-9</kbd>
-                <span>Select the photo to keep</span>
+                <span>Elegir la foto que se queda</span>
               </div>
               <div className="shortcut-item">
                 <kbd>0</kbd>
-                <span>Keep selected, delete the others</span>
+                <span>Conservar las seleccionadas y borrar las demás</span>
               </div>
               <div className="shortcut-item">
-                <kbd>Del</kbd>
-                <span>Delete selected</span>
+                <kbd>Supr</kbd>
+                <span>Borrar las seleccionadas</span>
               </div>
               <div className="shortcut-item">
                 <kbd>Z</kbd>
-                <span>Undo the last delete (a few seconds)</span>
+                <span>Deshacer el último borrado (unos segundos)</span>
               </div>
               <div className="shortcut-item">
                 <kbd>Esc</kbd>
-                <span>Clear selection</span>
+                <span>Quitar la selección</span>
               </div>
               <div className="shortcut-item">
                 <kbd>L</kbd>
-                <span>Loupe: magnify the same spot of every photo</span>
+                <span>Lupa: ampliar el mismo punto de todas las fotos</span>
               </div>
               <div className="shortcut-item">
                 <kbd>+ / −</kbd>
-                <span>Loupe zoom (or mouse wheel)</span>
+                <span>Aumento de la lupa (o rueda del ratón)</span>
               </div>
               <div className="shortcut-item">
                 <kbd>S</kbd>
-                <span>Skip to next group</span>
+                <span>Saltar al grupo siguiente</span>
               </div>
               <div className="shortcut-item">
                 <kbd>←</kbd>
-                <span>Previous group</span>
+                <span>Grupo anterior</span>
               </div>
               <div className="shortcut-item">
                 <kbd>→</kbd>
-                <span>Next group</span>
+                <span>Grupo siguiente</span>
               </div>
             </div>
           </div>
@@ -148,18 +148,18 @@ function KeyboardShortcuts() {
             <div className="shortcuts-list">
               <div className="shortcut-item">
                 <kbd>?</kbd>
-                <span>Show this help</span>
+                <span>Mostrar esta ayuda</span>
               </div>
               <div className="shortcut-item">
                 <kbd>Esc</kbd>
-                <span>Close help</span>
+                <span>Cerrar la ayuda</span>
               </div>
             </div>
           </div>
         </div>
 
         <div className="shortcuts-footer">
-          <p>Press <kbd>?</kbd> anytime to show this help</p>
+          <p>Pulsa <kbd>?</kbd> en cualquier momento para ver esta ayuda</p>
         </div>
       </div>
     </div>

@@ -39,14 +39,14 @@ El script crea el entorno virtual `.venv`, sincroniza las dependencias y abre:
 - Backend: <http://127.0.0.1:8000> (documentación de la API en `/docs`)
 - Frontend: <http://localhost:3000>
 
-Después, elige una carpeta de fotos con **Browse…** (o escribe su ruta completa), pulsa **Scan Folder** y empieza a revisar. Tienes más detalle en [QUICKSTART.md](QUICKSTART.md) y en la [guía de usuario](docs/USER_GUIDE.md).
+Después, elige una carpeta de fotos con **Examinar…** (o escribe su ruta completa), pulsa **Escanear carpeta** y empieza a revisar. Tienes más detalle en [QUICKSTART.md](QUICKSTART.md) y en la [guía de usuario](docs/USER_GUIDE.md).
 
 ## Estructura de una carpeta de fotos
 
 ```text
 mis_fotos/
 ├── IMG_001.jpg        # Originales (nunca se modifican sus píxeles)
-├── viaje/IMG_050.jpg  # Subcarpetas, si se escanea con «Include subfolders»
+├── viaje/IMG_050.jpg  # Subcarpetas, si se escanea con «Incluir subcarpetas»
 ├── thumbs/            # Miniaturas, 300 px de lado largo
 ├── web/               # Versiones web, 2048 px de lado largo (nunca se amplían)
 ├── cancellate/        # Fotos descartadas, con sus thumbs/web: reversible

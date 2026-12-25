@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Re-run the analysis (dimensions, EXIF, perceptual hashes) of photos already in the
-database, e.g. after the analysis itself improves (orientation-aware hashes, lens model).
+Vuelve a analizar (dimensiones, EXIF, hashes perceptuales) las fotos que ya están en la
+base de datos, por ejemplo cuando mejora el propio análisis.
 
-Usage (from backend/):
-    python reanalyze.py          # every folder
-    python reanalyze.py 3 7      # only folders 3 and 7
+Uso (desde backend/):
+    python reanalyze.py          # todas las carpetas
+    python reanalyze.py 3 7      # solo las carpetas 3 y 7
 """
 
 import argparse
@@ -20,7 +20,7 @@ logging.basicConfig(level=logging.WARNING)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("folder_ids", nargs="*", type=int, help="folders to re-analyze (default: all)")
+    parser.add_argument("folder_ids", nargs="*", type=int, help="carpetas que se vuelven a analizar (por defecto, todas)")
     args = parser.parse_args()
 
     init_db()
@@ -41,11 +41,11 @@ def main():
 
             result = analyze_folder(folder.id)
             clear_pending_groups(db, folder.id)
-            print(f"[{folder.id}] {folder.path}: {result['analyzed']}/{result['total']} analyzed, {result['errors']} errors")
+            print(f"[{folder.id}] {folder.path}: {result['analyzed']}/{result['total']} analizadas, {result['errors']} errores")
     finally:
         db.close()
 
-    print("Done. Open 'Find duplicates' again to regroup with the new hashes.")
+    print("Hecho. Abre otra vez «Buscar duplicados» para agrupar con los hashes nuevos.")
 
 
 if __name__ == "__main__":

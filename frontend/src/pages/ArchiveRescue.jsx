@@ -12,9 +12,9 @@ import './ArchiveFolder.css';
 import './ArchiveTools.css';
 
 const METHODS = {
-  'partial+preview': (share) => `${Math.round(share * 100)}% sharp, the rest from its small preview (blurry)`,
-  partial: (share) => `only the top ${Math.round(share * 100)}%, the rest grey`,
-  preview: () => 'only its small preview, enlarged',
+  'partial+preview': (share) => `${Math.round(share * 100)}% nítida; el resto, de su vista previa pequeña (borroso)`,
+  partial: (share) => `solo el ${Math.round(share * 100)}% de arriba; el resto, gris`,
+  preview: () => 'solo su vista previa pequeña, ampliada',
 };
 const SHOWN = 400;
 
@@ -57,7 +57,7 @@ function ArchiveRescue() {
       const response = await catalogAPI.rescue(volume, path);
       setData(response.data);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot list the damaged photos'));
+      toast.error(apiErrorMessage(error, 'No se pueden listar las fotos dañadas'));
     }
     catalogAPI.changes().then((response) => setChanges(response.data)).catch(() => setChanges(null));
   }, [volume, path, toast]);
@@ -72,11 +72,11 @@ function ArchiveRescue() {
   useEffect(() => {
     if (rescueStatus === 'completed' && rescueResult) {
       const r = rescueResult;
-      toast.success(`${r.rescued} rescued (${r['partial+preview']} sharp in part, ${r.partial} only the top, `
-        + `${r.preview} only the preview); nothing left of ${r.nothing}` + (r.failed ? `, ${r.failed} failed` : ''));
+      toast.success(`${r.rescued} rescatadas (${r['partial+preview']} nítidas en parte, ${r.partial} solo lo de arriba, `
+        + `${r.preview} solo la vista previa); de ${r.nothing} no queda nada` + (r.failed ? `, ${r.failed} han fallado` : ''));
       load();
     } else if (rescueStatus === 'failed') {
-      toast.error(rescueTask.error || 'Could not rescue the photos');
+      toast.error(rescueTask.error || 'No se han podido rescatar las fotos');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rescueStatus, rescueResult]);
@@ -86,15 +86,15 @@ function ArchiveRescue() {
   useEffect(() => {
     if (applyStatus === 'completed' && applyResult) {
       const r = applyResult;
-      const message = `On the disks: ${r.replaced} replaced, ${r.trashed} moved to the trash`;
+      const message = `En los discos: ${r.replaced} sustituidas, ${r.trashed} movidas a la papelera`;
       if (r.error_count) {
-        toast.error(`${message}; ${r.error_count} failed: ${r.errors[0]?.path}: ${r.errors[0]?.error}`);
+        toast.error(`${message}; ${r.error_count} han fallado: ${r.errors[0]?.path}: ${r.errors[0]?.error}`);
       } else {
         toast.success(message);
       }
       load();
     } else if (applyStatus === 'failed') {
-      toast.error(applyTask.error || 'Could not apply the changes');
+      toast.error(applyTask.error || 'No se han podido aplicar los cambios');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applyStatus, applyResult]);
@@ -123,15 +123,15 @@ function ArchiveRescue() {
       setData((current) => current && {
         ...current, photos: current.photos.map((p) => (p.sha256 in before ? { ...p, status: before[p.sha256] } : p)),
       });
-      toast.error(apiErrorMessage(error, 'Cannot save the choice'));
+      toast.error(apiErrorMessage(error, 'No se puede guardar la elección'));
     }
   };
 
   const keepTheRest = () => {
     if (window.confirm(
-      `Keep the ${undecided.length.toLocaleString()} rescued photos you have not left out?\n\n`
-      + 'Look at them first: a preview can be damaged too (coloured blocks, grey). When the changes are applied, '
-      + 'each one takes the place of its damaged file on every disk, and the damaged file is kept in _dañados.',
+      `¿Quedarte con las ${undecided.length.toLocaleString()} fotos rescatadas que no has dejado fuera?\n\n`
+      + 'Míralas antes: la vista previa también puede estar dañada (bloques de colores, gris). Al aplicar los cambios, '
+      + 'cada una ocupa el sitio de su archivo dañado en todos los discos, y el archivo dañado se guarda en _dañados.',
     )) {
       choose(undecided, true);
     }
@@ -142,7 +142,7 @@ function ArchiveRescue() {
       const response = await catalogAPI.rescueRun(volume, path);
       rescueTask.setTaskId(response.data.task_id);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot start the rescue'));
+      toast.error(apiErrorMessage(error, 'No se puede empezar el rescate'));
     }
   };
 
@@ -151,7 +151,7 @@ function ArchiveRescue() {
       const response = await catalogAPI.applyChanges();
       applyTask.setTaskId(response.data.task_id);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot apply the changes'));
+      toast.error(apiErrorMessage(error, 'No se pueden aplicar los cambios'));
     }
   };
 
@@ -169,8 +169,8 @@ function ArchiveRescue() {
             <ArrowLeft size={18} />
           </button>
           <div>
-            <h1>Rescue damaged photos</h1>
-            <div className="archive-muted folder-path">{volume}: {path || 'the whole disk'}</div>
+            <h1>Rescatar fotos dañadas</h1>
+            <div className="archive-muted folder-path">{volume}: {path || 'todo el disco'}</div>
           </div>
         </div>
         <div className="archive-title">
@@ -179,11 +179,11 @@ function ArchiveRescue() {
             className="btn btn-primary"
             disabled={!connected || rescueTask.isRunning || !untried}
             onClick={startRescue}
-            title={connected ? 'Read each damaged photo from the disk and make what can be saved of it, on the PC'
-              : `Connect «${volume}»: the damaged files are read from it`}
+            title={connected ? 'Leer del disco cada foto dañada y hacer en el PC lo que se pueda salvar de ella'
+              : `Conecta «${volume}»: los archivos dañados se leen de él`}
           >
             <LifeBuoy size={18} />
-            {rescueTask.isRunning ? `Rescuing… ${rescueTask.progress}%` : `Try to rescue ${untried.toLocaleString()}`}
+            {rescueTask.isRunning ? `Rescatando… ${rescueTask.progress}%` : `Intentar rescatar ${untried.toLocaleString()}`}
           </button>
         </div>
       </div>
@@ -199,29 +199,29 @@ function ArchiveRescue() {
               className={`archive-chip${v.name === volume ? ' active' : ''}`}
               onClick={() => setSearchParams({ volume: v.name })}
             >
-              {v.name}{v.connected ? '' : ' (not connected)'}
+              {v.name}{v.connected ? '' : ' (sin conectar)'}
             </button>
           ))}
         </div>
 
         <p className="archive-muted">
-          A photo cut short or with part of its data overwritten still shows from the top down to where the damage
-          starts, and most cameras kept a small preview (160 × 120) of the whole picture inside it. With both, the
-          rescued photo is sharp at the top and blurry below. <strong>First try Repair</strong> (Compare disks): if
-          another disk has the photo whole, that is much better. Nothing is decided alone: look at each one.
+          Una foto cortada o con parte de los datos machacados aún se ve desde arriba hasta donde empieza el daño, y casi
+          todas las cámaras guardan dentro una vista previa pequeña (160 × 120) de la foto entera. Con las dos cosas, la foto
+          rescatada queda nítida arriba y borrosa abajo. <strong>Prueba antes con Reparar</strong> (en Comparar discos): si
+          otro disco tiene la foto entera, es mucho mejor. Nada se decide solo: mira cada una.
         </p>
 
         {!data && volume && <div className="gallery-loading"><div className="spinner"></div></div>}
         {data && (
           <div className="archive-toolbar">
             <span>
-              {photos.length.toLocaleString()} damaged photos (JPEG, PNG) · {rescued.length.toLocaleString()} rescued
-              {' '}· {undecided.length.toLocaleString()} to look at · nothing could be saved of {nothing.toLocaleString()}
-              {untried > 0 && ` · ${untried.toLocaleString()} not tried yet`}
-              {twins > 0 && <span className="rescue-twin"> · {twins.toLocaleString()} may have a good copy elsewhere: Repair them</span>}
+              {photos.length.toLocaleString()} fotos dañadas (JPEG, PNG) · {rescued.length.toLocaleString()} rescatadas
+              {' '}· {undecided.length.toLocaleString()} por mirar · de {nothing.toLocaleString()} no se ha podido salvar nada
+              {untried > 0 && ` · ${untried.toLocaleString()} sin intentar`}
+              {twins > 0 && <span className="rescue-twin"> · {twins.toLocaleString()} quizá tengan una copia buena en otro sitio: repáralas</span>}
             </span>
             <button type="button" className="btn btn-secondary" disabled={!undecided.length} onClick={keepTheRest}>
-              Keep the {undecided.length.toLocaleString()} not left out
+              Quedarme con las {undecided.length.toLocaleString()} que no he dejado fuera
             </button>
           </div>
         )}
@@ -240,21 +240,21 @@ function ArchiveRescue() {
               </div>
               <div className="compare-card-name">{p.rel_path.split('/').pop()}</div>
               <div className="archive-muted">{METHODS[p.method]?.(p.share)}</div>
-              {p.twin && <div className="rescue-twin">Maybe whole: {p.twin}</div>}
+              {p.twin && <div className="rescue-twin">Quizá entera: {p.twin}</div>}
               <div className="rescue-actions">
                 <button
                   type="button"
                   className={`archive-chip keep${p.status === 'accepted' ? ' active' : ''}`}
                   onClick={() => choose([p], true)}
                 >
-                  Keep
+                  Quedármela
                 </button>
                 <button
                   type="button"
                   className={`archive-chip leave${p.status === 'rejected' ? ' active' : ''}`}
                   onClick={() => choose([p], false)}
                 >
-                  Leave
+                  Dejarla
                 </button>
               </div>
             </div>
@@ -262,7 +262,7 @@ function ArchiveRescue() {
         </div>
         {rescued.length > shown.length && (
           <button type="button" className="btn btn-secondary" onClick={() => setShowAll(true)}>
-            Show all {rescued.length.toLocaleString()}
+            Ver las {rescued.length.toLocaleString()}
           </button>
         )}
       </div>
@@ -272,11 +272,11 @@ function ArchiveRescue() {
           <div className="folder-viewer-bar" onClick={(e) => e.stopPropagation()}>
             <span className="folder-viewer-path" title={current.rel_path}>{current.rel_path}</span>
             <span className="archive-muted">
-              {METHODS[current.method]?.(current.share)} · damaged file: {size(current.size)}
+              {METHODS[current.method]?.(current.share)} · archivo dañado: {size(current.size)}
             </span>
-            <button type="button" className="archive-chip" onClick={() => choose([current], true)}>Keep</button>
-            <button type="button" className="archive-chip" onClick={() => choose([current], false)}>Leave</button>
-            <button type="button" className="archive-chip" onClick={() => setViewing(null)} aria-label="Close"><X size={18} /></button>
+            <button type="button" className="archive-chip" onClick={() => choose([current], true)}>Quedármela</button>
+            <button type="button" className="archive-chip" onClick={() => choose([current], false)}>Dejarla</button>
+            <button type="button" className="archive-chip" onClick={() => setViewing(null)} aria-label="Cerrar"><X size={18} /></button>
           </div>
           <div className="folder-viewer-frame" style={{ gridColumn: '1 / -1' }} onClick={(e) => e.stopPropagation()}>
             <img src={catalogImages.rescued(current.sha256)} alt={current.rel_path} />

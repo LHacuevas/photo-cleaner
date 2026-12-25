@@ -29,12 +29,12 @@ Para comprobar que todo está bien, abre <http://127.0.0.1:8000/api/health>. Deb
 
 ## 3. Primer uso
 
-1. Pulsa **Browse…** y elige la carpeta de fotos, o escribe su ruta completa, por ejemplo `C:\Fotos\Vacaciones2024`.
-2. Marca **Include subfolders** si quieres incluir sus subcarpetas.
-3. Pulsa **Scan Folder**. Las fotos aparecen enseguida; la fecha, la cámara y la detección de duplicados se calculan en segundo plano.
-4. En la galería, pulsa **Generate Thumbnails**. Con archivos grandes, conviene generar también las versiones web (botón del monitor) para navegar con fluidez.
+1. Pulsa **Examinar…** y elige la carpeta de fotos, o escribe su ruta completa, por ejemplo `C:\Fotos\Vacaciones2024`.
+2. Marca **Incluir subcarpetas** si quieres incluir sus subcarpetas.
+3. Pulsa **Escanear carpeta**. Las fotos aparecen enseguida; la fecha, la cámara y la detección de duplicados se calculan en segundo plano.
+4. En la galería, pulsa **Generar miniaturas**. Con archivos grandes, conviene generar también las versiones web (botón del monitor) para navegar con fluidez.
 5. Revisa con el teclado: `→` siguiente, `F` o `*` favorita, `D` descartar, `R` rotar. Pulsa `?` para ver todos los atajos.
-6. Pulsa **Find Duplicates** para revisar duplicados y ráfagas grupo a grupo.
+6. Pulsa **Buscar duplicados** para revisar duplicados y ráfagas grupo a grupo.
 
 Nada se borra de verdad: lo descartado está en la subcarpeta `cancellate/` y se puede restaurar.
 
@@ -58,7 +58,7 @@ npm start
 | `/api/health` dice `"ffmpeg": "missing"` | Instala FFmpeg o configura `PHOTO_CLEANER_FFMPEG` en `backend/.env` |
 | No aparecen fechas ni cámara tras escanear | El análisis sigue en segundo plano; vuelve a abrir la foto en unos segundos |
 | Al escribir `start` la consola pide `FilePath:` | Es otro comando de Windows. Pulsa `Ctrl+C` y escribe `.\start.bat` en la carpeta del proyecto |
-| «Cannot connect to the backend» (o «Network Error») | El backend no está en marcha, u otro programa ocupa el puerto 8000 (`start.bat` avisa). Arranca `start.bat` y deja abierta la ventana «Photo Cleaner Backend»; si se cerró, mira el error que mostraba |
+| «No se puede conectar con el backend» (o «Network Error») | El backend no está en marcha, u otro programa ocupa el puerto 8000 (`start.bat` avisa). Arranca `start.bat` y deja abierta la ventana «Photo Cleaner Backend»; si se cerró, mira el error que mostraba |
 | La consola del navegador muestra errores de `index.tsx`, `vite-plugin-pwa` o `manifest.webmanifest` | Son de otra aplicación que usó antes `localhost:3000` y dejó un *service worker* en el navegador. Photo Cleaner lo elimina solo (`frontend/public/sw.js`): espera unos segundos y la página se recarga sola. Si no, en las herramientas de desarrollo (F12) → **Application** → **Storage** → **Clear site data**, y recarga |
 | Puerto 8000 ocupado | Cambia `PHOTO_CLEANER_PORT` en `backend/.env` **y** crea `frontend/.env.local` con `VITE_API_URL=http://127.0.0.1:<puerto>/api` para que el frontend lo encuentre |
 | Puerto 3000 ocupado | Vite elige automáticamente otro puerto libre; mira la ventana del frontend |

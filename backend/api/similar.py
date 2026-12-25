@@ -94,19 +94,19 @@ def analyze_similar_photos(folder_id: int):
         task_id = enqueue_folder_analysis(folder_id)
         
         if not task_id:
-            return {"task_id": None, "message": "All photos already analyzed"}
+            return {"task_id": None, "message": "Todas las fotos están ya analizadas"}
         
         return {
             "status": "started",
             "task_id": task_id,
             "status_url": f"/api/photos/tasks/{task_id}",
-            "message": "Analysis started in background"
+            "message": "Analizando las fotos en segundo plano"
         }
         
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error starting analysis: {e}")
+        logger.error(f"Error al empezar el análisis: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -147,7 +147,7 @@ def group_similar_photos(
         photos = [photo for photo in photos if _is_valid_hash(photo.phash)]
         
         if len(photos) < 2:
-            return {"message": "Not enough photos to compare"}
+            return {"message": "No hay suficientes fotos para comparar"}
         
         hashes = _hash_array(photos)
         groups = _find_groups(hashes, threshold)
@@ -197,7 +197,7 @@ def group_similar_photos(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error grouping similar photos: {e}")
+        logger.error(f"Error al agrupar las fotos parecidas: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -242,7 +242,7 @@ def get_similar_groups(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error getting similar groups: {e}")
+        logger.error(f"Error al leer los grupos de fotos parecidas: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -253,7 +253,7 @@ def get_group_details(group_id: int, db: Session = Depends(get_db)):
         group = db.query(SimilarGroup).filter(SimilarGroup.id == group_id).first()
         
         if not group:
-            raise HTTPException(status_code=404, detail="Group not found")
+            raise HTTPException(status_code=404, detail="No se encuentra el grupo")
         
         # Get all photos in group
         photo_ids = db.query(PhotoSimilarGroup.photo_id).filter(
@@ -300,7 +300,7 @@ def get_group_details(group_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error getting group details: {e}")
+        logger.error(f"Error al leer los datos del grupo: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -319,7 +319,7 @@ def select_best_photo(
         group = db.query(SimilarGroup).filter(SimilarGroup.id == group_id).first()
         
         if not group:
-            raise HTTPException(status_code=404, detail="Group not found")
+            raise HTTPException(status_code=404, detail="No se encuentra el grupo")
         
         group_photo_ids = [
             pid for (pid,) in db.query(PhotoSimilarGroup.photo_id).filter(
@@ -327,7 +327,7 @@ def select_best_photo(
             )
         ]
         if photo_id not in group_photo_ids:
-            raise HTTPException(status_code=400, detail="Photo does not belong to this group")
+            raise HTTPException(status_code=400, detail="La foto no pertenece a este grupo")
         
         # Mark group as reviewed and set selected photo
         group.is_reviewed = True
@@ -350,7 +350,7 @@ def select_best_photo(
                     move_photo_variants(photo, True)
                     deleted_count += 1
                 except Exception as e:
-                    logger.error(f"Error deleting {photo.filename} from group {group_id}: {e}")
+                    logger.error(f"Error al borrar {photo.filename} del grupo {group_id}: {e}")
                     failed.append(photo.filename)
 
             if failed:
@@ -359,7 +359,7 @@ def select_best_photo(
                 db.commit()
                 raise HTTPException(
                     status_code=409,
-                    detail=f"Deleted {deleted_count}, could not delete: {', '.join(failed)}"
+                    detail=f"{deleted_count} borradas; no se han podido borrar: {', '.join(failed)}"
                 )
         
         db.commit()
@@ -373,7 +373,7 @@ def select_best_photo(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error selecting best photo: {e}")
+        logger.error(f"Error al elegir la mejor foto: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -384,7 +384,7 @@ def skip_group(group_id: int, db: Session = Depends(get_db)):
         group = db.query(SimilarGroup).filter(SimilarGroup.id == group_id).first()
         
         if not group:
-            raise HTTPException(status_code=404, detail="Group not found")
+            raise HTTPException(status_code=404, detail="No se encuentra el grupo")
         
         group.is_reviewed = True
         db.commit()
@@ -397,5 +397,5 @@ def skip_group(group_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error skipping group: {e}")
+        logger.error(f"Error al saltar el grupo: {e}")
         raise HTTPException(status_code=500, detail=str(e))

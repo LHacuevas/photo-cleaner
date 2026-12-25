@@ -61,7 +61,7 @@ function ThumbnailStrip({
         className="strip-page-btn"
         onClick={() => showPage(-1)}
         disabled={!canGoBack}
-        title="Previous page of thumbnails (mouse wheel)"
+        title="Página anterior de miniaturas (rueda del ratón)"
       >
         <ChevronLeft size={22} />
       </button>
@@ -83,7 +83,7 @@ function ThumbnailStrip({
                 }
                 onSelect(index);
               }}
-              title={`${photo.filename}\n${isSelected ? 'Ctrl+Click to deselect' : 'Ctrl+Click to select'}`}
+              title={`${photo.filename}\n${isSelected ? 'Ctrl+clic para quitarla de la selección' : 'Ctrl+clic para seleccionarla'}`}
             >
               <img src={thumbSrc(photo)} alt={photo.filename} loading="lazy" />
               {photo.is_video && <PlayCircle className="video-badge" size={16} />}
@@ -99,7 +99,7 @@ function ThumbnailStrip({
           className="strip-page-btn"
           onClick={() => showPage(1)}
           disabled={!canGoForward}
-          title="Next page of thumbnails (mouse wheel)"
+          title="Página siguiente de miniaturas (rueda del ratón)"
         >
           <ChevronRight size={22} />
         </button>
@@ -107,7 +107,7 @@ function ThumbnailStrip({
           {start + 1}–{lastShown}
         </span>
         {!currentVisible && (
-          <button className="strip-current-btn" onClick={showCurrent} title="Back to the current photo">
+          <button className="strip-current-btn" onClick={showCurrent} title="Volver a la foto actual">
             <Crosshair size={14} />
           </button>
         )}

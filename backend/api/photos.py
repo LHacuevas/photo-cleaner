@@ -77,11 +77,20 @@ def _get_missing_generated_photos(db: Session, folder_id: int, variant: str) -> 
     return missing
 
 
+# What each batch operation did, for its result message
+BATCH_DONE = {
+    "favorite": "Marcadas como favoritas",
+    "unfavorite": "Desmarcadas como favoritas",
+    "delete": "Borradas",
+    "restore": "Recuperadas",
+}
+
+
 def _no_web_needed_note(db: Session, folder_id: int) -> str:
     """Why some photos have no web version, to add to "all created" ("" if none is a WhatsApp photo)"""
     photos = db.query(Photo).filter(Photo.folder_id == folder_id, Photo.is_deleted == False)
     skipped = sum(not wants_web_version(photo) for photo in photos)
-    return f" ({skipped} WhatsApp photos do not need one: they are already compressed)" if skipped else ""
+    return f" ({skipped} fotos de WhatsApp no la necesitan: ya están comprimidas)" if skipped else ""
 
 
 def _serialize_photo(photo: Photo) -> dict:
@@ -147,9 +156,9 @@ def _filter_by_position(query, min_lat, max_lat, min_lon, max_lon, near_lat, nea
 
     if any(value is not None for value in area):
         if None in area:
-            raise HTTPException(status_code=400, detail="Area filter needs min_lat, max_lat, min_lon and max_lon")
+            raise HTTPException(status_code=400, detail="El filtro por zona necesita min_lat, max_lat, min_lon y max_lon")
         if min_lat > max_lat:
-            raise HTTPException(status_code=400, detail="min_lat must not be greater than max_lat")
+            raise HTTPException(status_code=400, detail="min_lat no puede ser mayor que max_lat")
         query = query.filter(Photo.gps_latitude.between(min_lat, max_lat))
         if min_lon <= max_lon:
             query = query.filter(Photo.gps_longitude.between(min_lon, max_lon))
@@ -159,7 +168,7 @@ def _filter_by_position(query, min_lat, max_lat, min_lon, max_lon, near_lat, nea
 
     if any(value is not None for value in near):
         if None in near:
-            raise HTTPException(status_code=400, detail="Radius filter needs near_lat, near_lon and radius_km")
+            raise HTTPException(status_code=400, detail="El filtro por radio necesita near_lat, near_lon y radius_km")
         query = query.filter(
             Photo.gps_latitude != None,
             func.distance_km(Photo.gps_latitude, Photo.gps_longitude, near_lat, near_lon) <= radius_km
@@ -227,7 +236,7 @@ def list_photos(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error listing photos: {e}")
+        logger.error(f"Error al listar las fotos: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -238,7 +247,7 @@ def get_photo(photo_id: int, db: Session = Depends(get_db)):
         photo = db.query(Photo).filter(Photo.id == photo_id).first()
         
         if not photo:
-            raise HTTPException(status_code=404, detail="Photo not found")
+            raise HTTPException(status_code=404, detail="No se encuentra la foto")
 
         details = _serialize_photo(photo)
         db.commit()  # keep has_thumb/has_web synced with the filesystem
@@ -247,7 +256,7 @@ def get_photo(photo_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error getting photo: {e}")
+        logger.error(f"Error al leer la foto: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -259,7 +268,7 @@ def get_photo_file(photo_id: int, thumb: bool = False, prefer_web: bool = False,
         photo = db.query(Photo).filter(Photo.id == photo_id).first()
         
         if not photo:
-            raise HTTPException(status_code=404, detail="Photo not found")
+            raise HTTPException(status_code=404, detail="No se encuentra la foto")
         
         # Derivatives of TIFF/HEIC/RAW are JPEG files that keep the original name
         derivative_type = "image/jpeg" if needs_jpeg_preview(photo.filename) else None
@@ -269,7 +278,7 @@ def get_photo_file(photo_id: int, thumb: bool = False, prefer_web: bool = False,
             if thumb_path.exists():
                 return FileResponse(thumb_path, media_type=derivative_type)
             else:
-                raise HTTPException(status_code=404, detail="Thumbnail not found")
+                raise HTTPException(status_code=404, detail="No se encuentra la miniatura")
         else:
             web_path = get_web_path(photo)
             if web_path.exists() and (prefer_web or derivative_type):
@@ -277,7 +286,7 @@ def get_photo_file(photo_id: int, thumb: bool = False, prefer_web: bool = False,
 
             original_path = get_original_path(photo)
             if not original_path.exists():
-                raise HTTPException(status_code=404, detail="Photo file not found")
+                raise HTTPException(status_code=404, detail="No se encuentra el archivo de la foto")
 
             if derivative_type:
                 # Browsers can't display TIFF/HEIC/RAW: render a JPEG preview on the fly
@@ -288,7 +297,7 @@ def get_photo_file(photo_id: int, thumb: bool = False, prefer_web: bool = False,
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error serving photo file: {e}")
+        logger.error(f"Error al servir el archivo de la foto: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -299,7 +308,7 @@ def toggle_favorite(photo_id: int, db: Session = Depends(get_db)):
         photo = db.query(Photo).filter(Photo.id == photo_id).first()
         
         if not photo:
-            raise HTTPException(status_code=404, detail="Photo not found")
+            raise HTTPException(status_code=404, detail="No se encuentra la foto")
         
         set_favorite(photo, not photo.is_favorite)
         logger.info(f"{'Added to' if photo.is_favorite else 'Removed from'} favorites: {photo.filename}")
@@ -314,7 +323,7 @@ def toggle_favorite(photo_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error toggling favorite: {e}")
+        logger.error(f"Error al cambiar la favorita: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -325,10 +334,10 @@ def delete_photo(photo_id: int, db: Session = Depends(get_db)):
         photo = db.query(Photo).filter(Photo.id == photo_id).first()
         
         if not photo:
-            raise HTTPException(status_code=404, detail="Photo not found")
+            raise HTTPException(status_code=404, detail="No se encuentra la foto")
         
         move_photo_variants(photo, True)
-        logger.info(f"Moved to deleted: {photo.filename}")
+        logger.info(f"Movida a borradas: {photo.filename}")
         
         db.commit()
         
@@ -340,9 +349,9 @@ def delete_photo(photo_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except PhotoFileConflict as e:
-        raise HTTPException(status_code=409, detail=f"Another file is in the way: {e}")
+        raise HTTPException(status_code=409, detail=f"Otro archivo ocupa su sitio: {e}")
     except Exception as e:
-        logger.error(f"Error deleting photo: {e}")
+        logger.error(f"Error al borrar la foto: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -353,13 +362,13 @@ def restore_photo(photo_id: int, db: Session = Depends(get_db)):
         photo = db.query(Photo).filter(Photo.id == photo_id).first()
         
         if not photo:
-            raise HTTPException(status_code=404, detail="Photo not found")
+            raise HTTPException(status_code=404, detail="No se encuentra la foto")
         
         if not photo.is_deleted:
-            return {"message": "Photo is not deleted"}
+            return {"message": "La foto no está borrada"}
         
         move_photo_variants(photo, False)
-        logger.info(f"Restored photo: {photo.filename}")
+        logger.info(f"Foto recuperada: {photo.filename}")
         
         db.commit()
         
@@ -371,9 +380,9 @@ def restore_photo(photo_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except PhotoFileConflict as e:
-        raise HTTPException(status_code=409, detail=f"Another file is in the way: {e}")
+        raise HTTPException(status_code=409, detail=f"Otro archivo ocupa su sitio: {e}")
     except Exception as e:
-        logger.error(f"Error restoring photo: {e}")
+        logger.error(f"Error al recuperar la foto: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -396,7 +405,7 @@ def _generate_variants(db: Session, folder_id: int, variant: str, mode: str = 'w
     success_count = 0
     error_count = 0
 
-    logger.info(f"Generating {variant} for {len(jobs)} photos in folder {folder_id} ({GENERATION_WORKERS} workers)")
+    logger.info(f"Generando {variant} de {len(jobs)} fotos de la carpeta {folder_id} ({GENERATION_WORKERS} procesos)")
 
     with ThreadPoolExecutor(max_workers=GENERATION_WORKERS) as pool:
         futures = {pool.submit(generate, source, target): photo for photo, source, target in jobs}
@@ -414,7 +423,7 @@ def _generate_variants(db: Session, folder_id: int, variant: str, mode: str = 'w
 
             if done % 50 == 0:
                 db.commit()
-                logger.info(f"Progress: {done}/{len(jobs)} ({success_count} success, {error_count} errors)")
+                logger.info(f"Progreso: {done}/{len(jobs)} ({success_count} bien, {error_count} errores)")
 
             if task:
                 task.set_progress(done, len(jobs))
@@ -423,7 +432,7 @@ def _generate_variants(db: Session, folder_id: int, variant: str, mode: str = 'w
                     break
 
     db.commit()
-    logger.info(f"Generation of {variant} finished: {success_count} success, {error_count} errors")
+    logger.info(f"Terminada la generación de {variant}: {success_count} bien, {error_count} errores")
 
     return {
         "total": len(jobs),
@@ -463,14 +472,14 @@ def generate_thumbnails(folder_id: int, db: Session = Depends(get_db)):
         result = _generate_variants(db, folder_id, "thumb")
         
         if result["total"] == 0:
-            return {**result, "message": "All thumbnails have already been created"}
+            return {**result, "message": "Ya están hechas todas las miniaturas"}
         
-        return {**result, "message": f"Generated {result['success']} thumbnails, {result['errors']} failed"}
+        return {**result, "message": f"{result['success']} miniaturas generadas, {result['errors']} han fallado"}
         
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error generating thumbnails: {e}")
+        logger.error(f"Error al generar las miniaturas: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -485,15 +494,15 @@ def generate_web_versions(
         result = {**_generate_variants(db, folder_id, "web", mode), "mode": mode}
         
         if result["total"] == 0:
-            return {**result, "message": "All web versions have already been created"
+            return {**result, "message": "Ya están hechas todas las versiones web"
                     + _no_web_needed_note(db, folder_id)}
         
-        return {**result, "message": f"Generated {result['success']} web versions ({mode}), {result['errors']} failed"}
+        return {**result, "message": f"{result['success']} versiones web generadas ({mode}), {result['errors']} han fallado"}
         
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error generating web versions: {e}")
+        logger.error(f"Error al generar las versiones web: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -513,10 +522,10 @@ def batch_operation(
     """
     try:
         if not request.photo_ids:
-            raise HTTPException(status_code=400, detail="No photo IDs provided")
+            raise HTTPException(status_code=400, detail="No se ha indicado ninguna foto")
         
         if request.operation not in ['favorite', 'unfavorite', 'delete', 'restore']:
-            raise HTTPException(status_code=400, detail=f"Unknown operation: {request.operation}")
+            raise HTTPException(status_code=400, detail=f"Operación desconocida: {request.operation}")
         
         # Get all photos first
         photos = db.query(Photo).filter(Photo.id.in_(request.photo_ids)).all()
@@ -526,40 +535,40 @@ def batch_operation(
         success_count = 0
         error_count = len(failed_ids)
         
-        logger.info(f"Starting batch {request.operation} for {len(photos)} photos")
+        logger.info(f"Empieza la operación por lotes {request.operation} con {len(photos)} fotos")
         
         for i, photo in enumerate(photos, 1):
             try:
                 if request.operation == 'favorite':
                     set_favorite(photo, True)
-                    logger.info(f"[{i}/{len(photos)}] Marked favorite: {photo.filename}")
+                    logger.info(f"[{i}/{len(photos)}] Marcada como favorita: {photo.filename}")
 
                 elif request.operation == 'unfavorite':
                     set_favorite(photo, False)
-                    logger.info(f"[{i}/{len(photos)}] Unmarked favorite: {photo.filename}")
+                    logger.info(f"[{i}/{len(photos)}] Desmarcada como favorita: {photo.filename}")
                 
                 elif request.operation == 'delete':
                     move_photo_variants(photo, True)
-                    logger.info(f"[{i}/{len(photos)}] Deleted: {photo.filename}")
+                    logger.info(f"[{i}/{len(photos)}] Borrada: {photo.filename}")
                 
                 elif request.operation == 'restore':
                     move_photo_variants(photo, False)
-                    logger.info(f"[{i}/{len(photos)}] Restored: {photo.filename}")
+                    logger.info(f"[{i}/{len(photos)}] Recuperada: {photo.filename}")
                 
                 success_count += 1
                 
                 # Commit every 25 operations
                 if i % 25 == 0:
                     db.commit()
-                    logger.info(f"Progress: {i}/{len(photos)} photos processed")
+                    logger.info(f"Progreso: {i}/{len(photos)} fotos procesadas")
             
             except Exception as e:
                 error_count += 1
                 failed_ids.append(photo.id)
-                logger.error(f"Error in batch {request.operation} for {photo.filename}: {e}")
+                logger.error(f"Error en la operación por lotes {request.operation} con {photo.filename}: {e}")
         
         db.commit()
-        logger.info(f"Batch {request.operation} completed: {success_count} success, {error_count} errors")
+        logger.info(f"Operación por lotes {request.operation} terminada: {success_count} bien, {error_count} errores")
         
         return {
             "operation": request.operation,
@@ -567,13 +576,14 @@ def batch_operation(
             "success": success_count,
             "errors": error_count,
             "failed_ids": failed_ids,
-            "message": f"Batch {request.operation}: {success_count} success, {error_count} failed"
+            "message": f"{BATCH_DONE[request.operation]}: {success_count} fotos"
+                       + (f"; {error_count} han fallado" if error_count else "")
         }
     
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error in batch operation: {e}")
+        logger.error(f"Error en la operación por lotes: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -584,22 +594,22 @@ def generate_thumbnails_async(folder_id: int, db: Session = Depends(get_db)):
         if not _get_missing_generated_photos(db, folder_id, "thumb"):
             return {
                 "task_id": None,
-                "message": "All thumbnails have already been created",
+                "message": "Ya están hechas todas las miniaturas",
                 "status": "already_exists"
             }
 
-        task_id = _enqueue_generation(f"Generate thumbnails for folder {folder_id}", folder_id, "thumb")
+        task_id = _enqueue_generation(f"Generar las miniaturas de la carpeta {folder_id}", folder_id, "thumb")
         
         return {
             "task_id": task_id,
-            "message": "Thumbnail generation started in background",
+            "message": "Generando las miniaturas en segundo plano",
             "status_url": f"/api/photos/tasks/{task_id}"
         }
     
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error enqueuing thumbnail task: {e}")
+        logger.error(f"Error al poner en cola la tarea de miniaturas: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -614,23 +624,23 @@ def generate_web_async(
         if not _get_missing_generated_photos(db, folder_id, "web"):
             return {
                 "task_id": None,
-                "message": f"All web versions ({mode}) have already been created"
+                "message": f"Ya están hechas todas las versiones web ({mode})"
                            + _no_web_needed_note(db, folder_id),
                 "status": "already_exists"
             }
 
-        task_id = _enqueue_generation(f"Generate web versions ({mode}) for folder {folder_id}", folder_id, "web", mode)
+        task_id = _enqueue_generation(f"Generar las versiones web ({mode}) de la carpeta {folder_id}", folder_id, "web", mode)
         
         return {
             "task_id": task_id,
-            "message": f"Web version generation ({mode}) started in background",
+            "message": f"Generando las versiones web ({mode}) en segundo plano",
             "status_url": f"/api/photos/tasks/{task_id}"
         }
     
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error enqueuing web task: {e}")
+        logger.error(f"Error al poner en cola la tarea de versiones web: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -641,14 +651,14 @@ def get_task_status(task_id: str):
         task_status = task_queue.get_task_status(task_id)
         
         if not task_status:
-            raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
+            raise HTTPException(status_code=404, detail=f"No se encuentra la tarea {task_id}")
         
         return task_status
     
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error getting task status: {e}")
+        logger.error(f"Error al leer el estado de la tarea: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -656,7 +666,7 @@ def get_task_status(task_id: str):
 def cancel_task(task_id: str):
     """Cancel a pending or running background task"""
     if not task_queue.get_task(task_id):
-        raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
+        raise HTTPException(status_code=404, detail=f"No se encuentra la tarea {task_id}")
     
     return {"id": task_id, "cancelled": task_queue.cancel_task(task_id)}
 
@@ -675,7 +685,7 @@ def list_tasks(status: Optional[TaskStatus] = None):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error listing tasks: {e}")
+        logger.error(f"Error al listar las tareas: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -687,7 +697,7 @@ def _transform_photo(photo: Photo, op) -> None:
     """
     original_path = get_original_path(photo)
     if not original_path.exists():
-        raise HTTPException(status_code=404, detail="Photo file not found")
+        raise HTTPException(status_code=404, detail="No se encuentra el archivo de la foto")
 
     if original_path.suffix.lower() in ('.jpg', '.jpeg'):
         transform_original = ImageProcessor.transform_original
@@ -696,11 +706,11 @@ def _transform_photo(photo: Photo, op) -> None:
     else:
         raise HTTPException(
             status_code=400,
-            detail="Rotate/flip is only supported for JPEG and lossless still images (PNG, BMP, TIFF, GIF, lossless WebP)"
+            detail="Solo se pueden girar o voltear los JPEG y las imágenes fijas sin pérdida (PNG, BMP, TIFF, GIF, WebP sin pérdida)"
         )
 
     if not transform_original(original_path, op):
-        raise HTTPException(status_code=500, detail="Failed to update photo orientation")
+        raise HTTPException(status_code=500, detail="No se ha podido cambiar la orientación de la foto")
 
     favorite_path = get_favorite_path(photo)
     if favorite_path.exists():
@@ -737,28 +747,28 @@ def rotate_photo(
         photo = db.query(Photo).filter(Photo.id == photo_id).first()
         
         if not photo:
-            raise HTTPException(status_code=404, detail="Photo not found")
+            raise HTTPException(status_code=404, detail="No se encuentra la foto")
         
         if degrees not in ROTATIONS:
-            raise HTTPException(status_code=400, detail="Invalid rotation angle")
+            raise HTTPException(status_code=400, detail="Ángulo de giro no válido")
         
         with _transform_lock:
             _transform_photo(photo, ROTATIONS[degrees])
             db.commit()
         clear_pending_groups(db, photo.folder_id)  # the hashes changed
-        logger.info(f"Rotated photo {photo.id} by {degrees}°")
+        logger.info(f"Foto {photo.id} girada {degrees}°")
         
         return {
             "id": photo.id,
             "filename": photo.filename,
             "rotation": degrees,
-            "message": f"Photo rotated {degrees}°"
+            "message": f"Foto girada {degrees}°"
         }
     
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error rotating photo: {e}")
+        logger.error(f"Error al girar la foto: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -778,26 +788,26 @@ def flip_photo(
         photo = db.query(Photo).filter(Photo.id == photo_id).first()
         
         if not photo:
-            raise HTTPException(status_code=404, detail="Photo not found")
+            raise HTTPException(status_code=404, detail="No se encuentra la foto")
         
         if direction not in FLIPS:
-            raise HTTPException(status_code=400, detail="Invalid flip direction")
+            raise HTTPException(status_code=400, detail="Dirección de volteo no válida")
         
         with _transform_lock:
             _transform_photo(photo, FLIPS[direction])
             db.commit()
         clear_pending_groups(db, photo.folder_id)  # the hashes changed
-        logger.info(f"Flipped photo {photo.id} ({direction})")
+        logger.info(f"Foto {photo.id} volteada ({direction})")
         
         return {
             "id": photo.id,
             "filename": photo.filename,
             "direction": direction,
-            "message": f"Photo flipped {direction}"
+            "message": f"Foto volteada en {direction}"
         }
     
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error flipping photo: {e}")
+        logger.error(f"Error al voltear la foto: {e}")
         raise HTTPException(status_code=500, detail=str(e))

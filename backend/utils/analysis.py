@@ -63,46 +63,59 @@ def _analysis_values(data: dict) -> dict:
 
 
 def analyze_folder(folder_id: int, task=None) -> dict:
-    """Analyze every non-deleted photo of the folder that has no hash yet"""
+    """
+    Analyze every non-deleted photo of the folder that has no hash yet, also those a scan
+    adds meanwhile (while this runs, that scan does not start another analysis)
+    """
     db = SessionLocal()
     try:
-        photos = db.query(Photo).filter(
-            Photo.folder_id == folder_id,
-            Photo.is_deleted == False,
-            Photo.phash == None
-        ).all()
+        tried = set()   # a file that cannot be read stays without a hash: it is tried once
+        done = analyzed = 0
+        cancelled = False
 
-        # Resolve paths up front: ORM objects must not be touched from worker threads
-        jobs = [(photo.id, get_original_path(photo)) for photo in photos]
-        analyzed = 0
+        while not cancelled:
+            photos = db.query(Photo).filter(
+                Photo.folder_id == folder_id,
+                Photo.is_deleted == False,
+                Photo.phash == None
+            ).all()
 
-        with ThreadPoolExecutor(max_workers=ANALYSIS_WORKERS) as pool:
-            futures = {pool.submit(_analyze_file, path): photo_id for photo_id, path in jobs}
+            # Resolve paths up front: ORM objects must not be touched from worker threads
+            jobs = [(photo.id, get_original_path(photo)) for photo in photos if photo.id not in tried]
+            if not jobs:
+                break
+            tried.update(photo_id for photo_id, _ in jobs)
 
-            for done, future in enumerate(as_completed(futures), 1):
-                data = future.result()
-                # A per-row UPDATE, not ORM objects: a rescan may delete rows meanwhile, and
-                # an ORM flush would then fail (StaleDataError) and lose the whole batch
-                db.execute(update(Photo).where(Photo.id == futures[future]).values(**_analysis_values(data)))
-                if data["hashes"]["phash"]:
-                    analyzed += 1
+            with ThreadPoolExecutor(max_workers=ANALYSIS_WORKERS) as pool:
+                futures = {pool.submit(_analyze_file, path): photo_id for photo_id, path in jobs}
 
-                if done % 100 == 0:
-                    db.commit()
+                for future in as_completed(futures):
+                    data = future.result()
+                    done += 1
+                    # A per-row UPDATE, not ORM objects: a rescan may delete rows meanwhile, and
+                    # an ORM flush would then fail (StaleDataError) and lose the whole batch
+                    db.execute(update(Photo).where(Photo.id == futures[future]).values(**_analysis_values(data)))
+                    if data["hashes"]["phash"]:
+                        analyzed += 1
 
-                if task:
-                    task.set_progress(done, len(jobs))
-                    if task.is_cancelled:
-                        pool.shutdown(cancel_futures=True)
-                        break
+                    if done % 100 == 0:
+                        db.commit()
 
-        db.commit()
-        logger.info(f"Analyzed {analyzed}/{len(jobs)} photos in folder {folder_id}")
+                    if task:
+                        task.set_progress(done, len(tried))
+                        if task.is_cancelled:
+                            pool.shutdown(cancel_futures=True)
+                            cancelled = True
+                            break
+
+            db.commit()
+
+        logger.info(f"Analizadas {analyzed}/{len(tried)} fotos de la carpeta {folder_id}")
 
         return {
-            "total": len(jobs),
+            "total": len(tried),
             "analyzed": analyzed,
-            "errors": len(jobs) - analyzed,
+            "errors": len(tried) - analyzed,
         }
     finally:
         db.close()
@@ -134,7 +147,7 @@ def enqueue_folder_analysis(folder_id: int) -> Optional[str]:
             return None
 
         task_id = task_queue.enqueue(
-            f"Analyze {pending} photos in folder {folder_id}",
+            f"Analizar {pending} fotos de la carpeta {folder_id}",
             analyze_folder,
             args=[folder_id]
         )

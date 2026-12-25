@@ -221,50 +221,50 @@ function PhotoViewer({
             <button
               className="photo-info-toggle"
               onClick={() => setInfoCollapsed((prev) => !prev)}
-              title={infoCollapsed ? 'Show info' : 'Hide info'}
+              title={infoCollapsed ? 'Mostrar la información' : 'Ocultar la información'}
             >
               <Info size={16} />
-              <span>{infoCollapsed ? 'Info' : 'Hide'}</span>
+              <span>{infoCollapsed ? 'Info' : 'Ocultar'}</span>
             </button>
 
             {!infoCollapsed && (
               <>
                 <h3>{photo.filename}</h3>
                 <span className="version-indicator">
-                  Showing: {showingFallback
-                    ? 'Thumbnail (the original cannot be shown here)'
-                    : versionLabel || (isShowingWebVersion ? 'Web version' : 'Original')}
+                  Viendo: {showingFallback
+                    ? 'Miniatura (el original no se puede mostrar aquí)'
+                    : versionLabel || (isShowingWebVersion ? 'Versión web' : 'Original')}
                 </span>
                 {details}
                 <span className="photo-meta">
-                  Resolution: {displayedWidth || '?'} x {displayedHeight || '?'}
+                  Resolución: {displayedWidth || '?'} x {displayedHeight || '?'}
                 </span>
                 <span className="photo-meta">
-                  Size: {formatFileSize(displayedSize)}
+                  Tamaño: {formatFileSize(displayedSize)}
                 </span>
                 {photo.camera_model && (
                   <span className="photo-meta">
-                    Camera: {photo.camera_model}
+                    Cámara: {photo.camera_model}
                   </span>
                 )}
                 {photo.lens_model && (
                   <span className="photo-meta">
-                    Lens: {photo.lens_model}
+                    Objetivo: {photo.lens_model}
                   </span>
                 )}
                 {photo.date_taken && (
                   <span className="photo-meta">
-                    Date: {new Date(photo.date_taken).toLocaleString()}
+                    Fecha: {new Date(photo.date_taken).toLocaleString('es-ES')}
                   </span>
                 )}
                 {hasGpsCoordinates && (
                   <>
                     <span className="photo-meta">
-                      Location: {photo.gps_latitude}, {photo.gps_longitude}
+                      Ubicación: {photo.gps_latitude}, {photo.gps_longitude}
                     </span>
                     <div className="photo-map">
                       <iframe
-                        title={`Map for ${photo.filename}`}
+                        title={`Mapa de ${photo.filename}`}
                         src={map.embed}
                         className="photo-map-frame"
                         loading="lazy"
@@ -273,21 +273,21 @@ function PhotoViewer({
                       {(onShowOnMap || onShowNearby) && (
                         <div className="photo-map-actions">
                           {onShowOnMap && (
-                            <button className="btn btn-secondary" onClick={onShowOnMap} title="Show on the photo map (M)">
+                            <button className="btn btn-secondary" onClick={onShowOnMap} title="Ver en el mapa de fotos (M)">
                               <MapPin size={14} />
-                              View on map
+                              Ver en el mapa
                             </button>
                           )}
                           {onShowNearby && (
-                            <button className="btn btn-secondary" onClick={onShowNearby} title="Photos taken within 1 km">
+                            <button className="btn btn-secondary" onClick={onShowNearby} title="Fotos hechas a menos de 1 km">
                               <LocateFixed size={14} />
-                              Nearby photos
+                              Fotos cercanas
                             </button>
                           )}
                         </div>
                       )}
                       <a href={map.link} target="_blank" rel="noreferrer" className="photo-map-link">
-                        Open in OpenStreetMap
+                        Abrir en OpenStreetMap
                       </a>
                     </div>
                   </>
@@ -299,13 +299,13 @@ function PhotoViewer({
             {deleteNotice && (
               <div className="delete-notice">
                 <div className="delete-notice-text">
-                  <span>{deleteNotice.message || `${deleteNotice.filename} moved to cancellate.`}</span>
+                  <span>{deleteNotice.message || `${deleteNotice.filename} movida a cancellate.`}</span>
                 </div>
                 <div className="delete-notice-actions">
                   <button className="btn btn-secondary" onClick={onUndoDelete}>
-                    Undo
+                    Deshacer
                   </button>
-                  <button className="delete-notice-close" onClick={onDismissDeleteNotice} title="Close">
+                  <button className="delete-notice-close" onClick={onDismissDeleteNotice} title="Cerrar">
                     <X size={16} />
                   </button>
                 </div>

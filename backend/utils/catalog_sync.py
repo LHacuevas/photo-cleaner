@@ -148,6 +148,25 @@ def _wanted(item, kind: Optional[str]) -> bool:
     return kind is None or kind_of(item.kind, item.rel_path) == kind
 
 
+def _discarded_videos(db: Session) -> set:
+    """Videos the user chose to delete (in either version): they go to the trash, not to other disks"""
+    return {sha for row in db.query(VideoReduction.original_sha256, VideoReduction.reduced_sha256)
+            .filter(VideoReduction.status == 'discarded') for sha in row if sha}
+
+
+def _discarded_assets(db: Session) -> set:
+    """Photos and videos discarded from the folder viewer, in either version: they go to the trash too"""
+    thrown = {sha for (sha,) in db.query(Asset.sha256).filter(Asset.discarded.is_(True))}
+    return thrown | {reduced for original, reduced in
+                     db.query(VideoReduction.original_sha256, VideoReduction.reduced_sha256)
+                     if original in thrown and reduced}
+
+
+def discarded_contents(db: Session) -> set:
+    """Every content the user decided to delete from the archive"""
+    return _discarded_videos(db) | _discarded_assets(db)
+
+
 def plan_copy(db: Session, source: str, target: str, folder: str = '', conflicts: bool = False,
               kind: Optional[str] = None) -> CopyPlan:
     """
@@ -178,13 +197,7 @@ def plan_copy(db: Session, source: str, target: str, folder: str = '', conflicts
     planned, planned_shas = set(), set()
     # Videos whose reduced version was chosen: it, not the original, goes to the other disks
     to_reduce = {sha for (sha,) in db.query(VideoReduction.original_sha256).filter(VideoReduction.status == 'accepted')}
-    # Videos the user chose to delete (in either version): they go to the trash, not to other disks
-    discarded = {sha for row in db.query(VideoReduction.original_sha256, VideoReduction.reduced_sha256)
-                 .filter(VideoReduction.status == 'discarded') for sha in row if sha}
-    # Photos and videos discarded from the folder viewer, in either version: they go to the trash too
-    thrown = {sha for (sha,) in db.query(Asset.sha256).filter(Asset.discarded.is_(True))}
-    thrown |= {reduced for original, reduced in db.query(VideoReduction.original_sha256, VideoReduction.reduced_sha256)
-               if original in thrown and reduced}
+    discarded, thrown = _discarded_videos(db), _discarded_assets(db)
 
     def taken(path: str) -> bool:
         return path.lower() in on_target or path.lower() in planned
@@ -197,7 +210,7 @@ def plan_copy(db: Session, source: str, target: str, folder: str = '', conflicts
                 plan.skipped['descartada: va a la papelera de cada disco'] += 1
                 continue
             if item.sha256 in to_reduce:
-                plan.skipped['con su versión reducida elegida: se pone en los discos antes (Sync lo hace solo)'] += 1
+                plan.skipped['con su versión reducida elegida: se pone en los discos antes (Sincronizar discos lo hace solo)'] += 1
                 continue
             if item.sha256 in discarded:
                 plan.skipped['vídeo que has decidido borrar (Reduce videos)'] += 1
@@ -394,6 +407,7 @@ class CopyResult:
     replaced_damaged: int = 0
     set_aside: int = 0
     deleted: int = 0
+    registered: int = 0       # sending a project: already at its place, only the catalog lacked it
     errors: list = field(default_factory=list)    # (path, message)
     cancelled: bool = False
 
@@ -480,13 +494,13 @@ def _close_abandoned_runs(db: Session):
     db.commit()
 
 
-_CLOSED_BY_RESTART = ('copiar', 'reparar', 'renombrar', 'reducir', 'sincronizar', 'duplicados', 'vaciar')
+_CLOSED_BY_RESTART = ('copiar', 'reparar', 'renombrar', 'reducir', 'sincronizar', 'enviar', 'duplicados', 'vaciar')
 
-SUMMED = ('copied', 'bytes', 'replaced_versions', 'replaced_damaged', 'set_aside', 'deleted', 'failed')
+SUMMED = ('copied', 'bytes', 'replaced_versions', 'replaced_damaged', 'set_aside', 'deleted', 'registered', 'failed')
 
 
 def _run_plans(db: Session, command: str, volumes: list, folder: str, make_plans, task=None,
-               kind: Optional[str] = None) -> dict:
+               kind: Optional[str] = None, carry_out=run_copy) -> dict:
     """Plan and carry out, one target after another, with one entry in the history"""
     if not _copy_lock.acquire(blocking=False):
         raise CatalogError("Ya hay una copia en marcha: espera a que termine")
@@ -497,7 +511,7 @@ def _run_plans(db: Session, command: str, volumes: list, folder: str, make_plans
         total = sum(p.bytes for p in plans)
         done, results = 0, []
         for plan in plans:
-            result = run_copy(db, plan, task, done, total)
+            result = carry_out(db, plan, task, done, total)
             results.append(result)
             done += plan.bytes
             if result.cancelled:
@@ -507,7 +521,7 @@ def _run_plans(db: Session, command: str, volumes: list, folder: str, make_plans
             numbers = per_target.setdefault(r.target, dict.fromkeys(SUMMED, 0))
             for key, value in (('copied', r.copied), ('bytes', r.bytes), ('replaced_versions', r.replaced_versions),
                                ('replaced_damaged', r.replaced_damaged), ('set_aside', r.set_aside),
-                               ('deleted', r.deleted), ('failed', len(r.errors))):
+                               ('deleted', r.deleted), ('registered', r.registered), ('failed', len(r.errors))):
                 numbers[key] += value
         cancelled = any(r.cancelled for r in results)
         errors = [e for r in results for e in r.errors]

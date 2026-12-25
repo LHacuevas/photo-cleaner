@@ -93,6 +93,11 @@ class Folder(Base):
     # Timestamps
     created_at = Column(DateTime, default=utcnow)
     last_scanned = Column(DateTime)
+    recursive = Column(Boolean)  # scanned with its subfolders (NULL: scanned before this was kept)
+
+    # Last comparison with the backup disks (JSON, see utils/project_backup.py): the colour of its card
+    backup_check = Column(Text)
+    backup_checked_at = Column(DateTime)
     
     # Relationships
     photos = relationship("Photo", back_populates="folder")

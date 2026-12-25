@@ -252,7 +252,7 @@ def _compose_orientation(orientation: int, op: Image.Transpose) -> int:
         shown = displayed(candidate)
         if shown.size == target.size and shown.tobytes() == target.tobytes():
             return candidate
-    raise ValueError(f"No EXIF orientation for {orientation} + {op}")
+    raise ValueError(f"No hay orientación EXIF para {orientation} + {op}")
 
 
 @lru_cache(maxsize=1)
@@ -351,7 +351,7 @@ class ImageProcessor:
                 timeout=FFMPEG_TIMEOUT_SECONDS, check=False,
             )
             if result.returncode != 0:
-                logger.error(f"FFmpeg error for {input_path.name}: {result.stderr}")
+                logger.error(f"Error de FFmpeg con {input_path.name}: {result.stderr}")
                 return False
             os.replace(tmp_path, output_path)
             return True
@@ -395,7 +395,7 @@ class ImageProcessor:
             exif_dict['thumbnail'] = None
             return piexif.dump(exif_dict)
         except Exception as e:
-            logger.warning(f"Could not copy EXIF from {image_path}: {e}")
+            logger.warning(f"No se ha podido copiar el EXIF de {image_path}: {e}")
             return None
     
     @staticmethod
@@ -414,11 +414,11 @@ class ImageProcessor:
                 )
             
             if created:
-                logger.info(f"Thumbnail created: {output_path.name}")
+                logger.info(f"Miniatura creada: {output_path.name}")
             return created
                 
         except Exception as e:
-            logger.error(f"Error generating thumbnail: {e}")
+            logger.error(f"Error al generar la miniatura: {e}")
             return False
     
     @staticmethod
@@ -435,7 +435,7 @@ class ImageProcessor:
         quality = ImageProcessor.WEB_QUALITY.get(mode, 3)
         created = ImageProcessor.generate_resized(input_path, output_path, size, quality)
         if created:
-            logger.info(f"Web version created: {output_path.name} ({mode})")
+            logger.info(f"Versión web creada: {output_path.name} ({mode})")
         return created
 
     @staticmethod
@@ -465,7 +465,7 @@ class ImageProcessor:
             return created
 
         except Exception as e:
-            logger.error(f"Error generating reduced copy of {input_path.name}: {e}")
+            logger.error(f"Error al generar la copia reducida de {input_path.name}: {e}")
             return False
     
     @staticmethod
@@ -505,7 +505,7 @@ class ImageProcessor:
             }
 
         except Exception as e:
-            logger.error(f"Error computing hashes for {image_path}: {e}")
+            logger.error(f"Error al calcular los hashes de {image_path}: {e}")
             return {'phash': None, 'dhash': None}
 
     @staticmethod
@@ -540,7 +540,7 @@ class ImageProcessor:
             }
 
         except Exception as e:
-            logger.error(f"Error getting image info for {image_path}: {e}")
+            logger.error(f"Error al leer los datos de la imagen {image_path}: {e}")
             return None
 
     @staticmethod
@@ -552,7 +552,7 @@ class ImageProcessor:
                 # read; Pillow has no info['exif'] for them
                 return piexif.load(str(image_path))
             except Exception:
-                logger.debug(f"piexif could not read {image_path}, trying Pillow")
+                logger.debug(f"piexif no ha podido leer {image_path}; se prueba con Pillow")
 
         with open_image(image_path) as img:
             exif_bytes = img.info.get('exif')
@@ -627,7 +627,7 @@ class ImageProcessor:
                     # EXIF format: 'YYYY:MM:DD HH:MM:SS'
                     result['date_taken'] = datetime.strptime(date_str, '%Y:%m:%d %H:%M:%S')
                 except ValueError:
-                    logger.warning(f"Invalid date format: {date_str}")
+                    logger.warning(f"Formato de fecha no válido: {date_str}")
                     result['date_taken'] = None
             
             # GPS (a broken GPS block must not lose the date and camera read above)
@@ -635,12 +635,12 @@ class ImageProcessor:
                 try:
                     ImageProcessor._extract_gps(gps, result)
                 except Exception as e:
-                    logger.warning(f"Ignoring unreadable GPS data in {image_path}: {e}")
+                    logger.warning(f"Se ignoran los datos GPS ilegibles de {image_path}: {e}")
 
             return result
             
         except Exception as e:
-            logger.error(f"Error extracting EXIF from {image_path}: {e}")
+            logger.error(f"Error al leer el EXIF de {image_path}: {e}")
             return {}
     
     @staticmethod
@@ -705,11 +705,11 @@ class ImageProcessor:
             _write_bytes_atomically(image_path, output)
             apply_file_times(image_path, original_times)  # still the same photo
 
-            logger.info(f"Updated EXIF orientation of {image_path.name}")
+            logger.info(f"Cambiada la orientación EXIF de {image_path.name}")
             return True
 
         except Exception as e:
-            logger.error(f"Error updating orientation of {image_path}: {e}")
+            logger.error(f"Error al cambiar la orientación de {image_path}: {e}")
             return False
 
     @staticmethod
@@ -764,11 +764,11 @@ class ImageProcessor:
             _save_image_atomically(transformed, image_path, image_format, **params)
             apply_file_times(image_path, original_times)  # still the same photo
 
-            logger.info(f"Transformed {image_path.name} losslessly ({image_format})")
+            logger.info(f"{image_path.name} transformada sin pérdida ({image_format})")
             return True
 
         except Exception as e:
-            logger.error(f"Error transforming {image_path}: {e}")
+            logger.error(f"Error al transformar {image_path}: {e}")
             return False
 
     @staticmethod
@@ -810,5 +810,5 @@ class ImageProcessor:
             return True
 
         except Exception as e:
-            logger.error(f"Error transforming {image_path}: {e}")
+            logger.error(f"Error al transformar {image_path}: {e}")
             return False

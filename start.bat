@@ -10,7 +10,7 @@ echo   3. Abre la ventana "Photo Cleaner Backend"  (servidor, puerto 8000)
 echo   4. Abre la ventana "Photo Cleaner Frontend" (interfaz, puerto 3000)
 echo      y el navegador en http://localhost:3000
 echo.
-echo La carpeta de fotos se elige despues, en la aplicacion (boton "Browse...").
+echo La carpeta de fotos se elige despues, en la aplicacion (boton "Examinar...").
 echo.
 
 REM Trabajar siempre en la carpeta del proyecto, aunque se lance desde otro sitio
@@ -67,7 +67,7 @@ echo ========================================
 echo.
 echo Deja abiertas las ventanas "Backend" y "Frontend" mientras uses la aplicacion;
 echo para cerrarla, cierra esas dos ventanas. Si la del backend muestra un error,
-echo la aplicacion dira "Cannot connect to the backend".
+echo la aplicacion dira "No se puede conectar con el backend".
 echo.
 echo Esta ventana ya no hace falta. Pulsa una tecla para cerrarla...
 pause >nul

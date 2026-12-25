@@ -34,7 +34,7 @@ export function ToastProvider({ children }) {
         {toasts.map(({ id, message, type }) => (
           <div key={id} className={`toast toast-${type}`} role={type === 'error' ? 'alert' : 'status'}>
             <span className="toast-message">{message}</span>
-            <button className="toast-close" onClick={() => dismiss(id)} title="Dismiss">
+            <button className="toast-close" onClick={() => dismiss(id)} title="Cerrar el aviso">
               <X size={16} />
             </button>
           </div>

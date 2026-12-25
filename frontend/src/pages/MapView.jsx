@@ -31,13 +31,13 @@ function photoPopup(location, onOpen) {
   if (location.date_taken) {
     const date = document.createElement('div');
     date.className = 'map-popup-date';
-    date.textContent = new Date(location.date_taken).toLocaleString();
+    date.textContent = new Date(location.date_taken).toLocaleString('es-ES');
     container.appendChild(date);
   }
 
   const button = document.createElement('button');
   button.className = 'btn btn-primary map-popup-open';
-  button.textContent = 'Open in gallery';
+  button.textContent = 'Abrir en la galería';
   button.onclick = () => onOpen(location.id);
   container.appendChild(button);
 
@@ -179,7 +179,7 @@ function MapView() {
           setLocations(response.data.locations || []);
         }
       })
-      .catch((error) => toast.error(apiErrorMessage(error, 'Error loading photo locations')))
+      .catch((error) => toast.error(apiErrorMessage(error, 'No se han podido cargar las ubicaciones de las fotos')))
       .finally(() => {
         if (!cancelled) {
           setLoading(false);
@@ -232,10 +232,10 @@ function MapView() {
       const response = await geoAPI.searchPlaces(placeQuery.trim());
       setPlaces(response.data.places);
       if (response.data.places.length === 0) {
-        toast.info(`No places found for "${placeQuery.trim()}"`);
+        toast.info(`No se ha encontrado ningún lugar para «${placeQuery.trim()}»`);
       }
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Place search failed'));
+      toast.error(apiErrorMessage(error, 'Ha fallado la búsqueda del lugar'));
     } finally {
       setSearchingPlaces(false);
     }
@@ -252,25 +252,25 @@ function MapView() {
       <div className="map-header">
         <button className="btn btn-secondary" onClick={() => navigate(`/gallery/${folderId}`)}>
           <ArrowLeft size={20} />
-          Gallery
+          Galería
         </button>
 
         <div className="map-title">
-          <h2>Photo Map</h2>
+          <h2>Mapa de fotos</h2>
           <span>
-            {loading ? 'Loading...' : `${locations.length} photos with location`}
+            {loading ? 'Cargando…' : `${locations.length} fotos con ubicación`}
           </span>
         </div>
 
         <form className="map-search" onSubmit={handleSearchPlace}>
           <input
             className="input"
-            placeholder="Search a place (e.g. Granada)"
+            placeholder="Busca un lugar (p. ej. Granada)"
             value={placeQuery}
             onChange={(event) => setPlaceQuery(event.target.value)}
-            title="Searches OpenStreetMap Nominatim: only the text you type is sent"
+            title="Busca en OpenStreetMap Nominatim: solo se envía el texto que escribes"
           />
-          <button className="btn btn-secondary" type="submit" disabled={searchingPlaces} title="Search place">
+          <button className="btn btn-secondary" type="submit" disabled={searchingPlaces} title="Buscar lugar">
             {searchingPlaces ? <Loader size={18} className="spinning" /> : <Search size={18} />}
           </button>
           {places.length > 0 && (
@@ -288,14 +288,14 @@ function MapView() {
           <button
             className={`btn ${selecting ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setSelecting((prev) => !prev)}
-            title="Drag on the map to select an area"
+            title="Arrastra sobre el mapa para seleccionar una zona"
           >
             <Crop size={18} />
-            {selecting ? 'Drag to select...' : 'Select area'}
+            {selecting ? 'Arrastra para seleccionar…' : 'Seleccionar zona'}
           </button>
-          <button className="btn btn-secondary" onClick={handleUseVisibleArea} title="Select the area currently visible">
+          <button className="btn btn-secondary" onClick={handleUseVisibleArea} title="Seleccionar la zona que se ve ahora">
             <Maximize size={18} />
-            Use visible area
+            Usar la zona visible
           </button>
         </div>
       </div>
@@ -309,7 +309,7 @@ function MapView() {
           worldCopyJump
         >
           <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            attribution='&copy; colaboradores de <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
           <PhotoMarkers
@@ -325,21 +325,21 @@ function MapView() {
 
         {!loading && locations.length === 0 && (
           <div className="map-empty">
-            <h3>No photos with location</h3>
-            <p>None of the analyzed photos in this folder have GPS data (yet).</p>
+            <h3>No hay fotos con ubicación</h3>
+            <p>Ninguna de las fotos analizadas de esta carpeta tiene datos GPS (por ahora).</p>
           </div>
         )}
 
         {selectedArea && (
           <div className="map-selection">
             <span>
-              <strong>{selectedCount}</strong> photos in the selected area
+              <strong>{selectedCount}</strong> fotos en la zona seleccionada
             </span>
             <button className="btn btn-primary" onClick={handleOpenSelection} disabled={selectedCount === 0}>
               <GalleryHorizontal size={18} />
-              Open in gallery
+              Abrir en la galería
             </button>
-            <button className="btn btn-secondary" onClick={() => setSelectionBounds(null)} title="Clear selection">
+            <button className="btn btn-secondary" onClick={() => setSelectionBounds(null)} title="Quitar la selección">
               <X size={18} />
             </button>
           </div>

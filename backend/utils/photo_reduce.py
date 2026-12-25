@@ -119,7 +119,7 @@ def minimize_folder(db: Session, name: str, path: str = '', recursive: bool = Fa
             except (OSError, ValueError, Image.DecompressionBombError) as e:
                 row.status, row.error = FAILED, str(e)[:1000]
                 result['failed'] += 1
-                logger.warning("Could not reduce %s: %s", rel_path, e)
+                logger.warning("No se ha podido reducir %s: %s", rel_path, e)
             finally:
                 temp.unlink(missing_ok=True)
             db.commit()

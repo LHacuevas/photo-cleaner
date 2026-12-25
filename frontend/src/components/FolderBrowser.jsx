@@ -19,7 +19,7 @@ function FolderBrowser({ initialPath, onSelect, onClose }) {
     try {
       setListing((await foldersAPI.browse(path)).data);
     } catch (err) {
-      setError(apiErrorMessage(err, 'Cannot open this folder'));
+      setError(apiErrorMessage(err, 'No se puede abrir esta carpeta'));
       if (fallbackToRoots && path) {
         try {
           setListing((await foldersAPI.browse()).data);
@@ -48,10 +48,10 @@ function FolderBrowser({ initialPath, onSelect, onClose }) {
 
   return (
     <div className="folder-browser-overlay" onClick={onClose}>
-      <div className="folder-browser" role="dialog" aria-label="Choose a folder" onClick={(e) => e.stopPropagation()}>
+      <div className="folder-browser" role="dialog" aria-label="Elige una carpeta" onClick={(e) => e.stopPropagation()}>
         <div className="folder-browser-header">
-          <h3>Choose a folder</h3>
-          <button className="folder-browser-close" onClick={onClose} aria-label="Close">
+          <h3>Elige una carpeta</h3>
+          <button className="folder-browser-close" onClick={onClose} aria-label="Cerrar">
             <X size={20} />
           </button>
         </div>
@@ -61,11 +61,11 @@ function FolderBrowser({ initialPath, onSelect, onClose }) {
             className="btn btn-secondary"
             onClick={() => open(listing?.parent)}
             disabled={loading || atRoots}
-            title="Up one level"
+            title="Subir un nivel"
           >
             <ArrowUp size={16} />
           </button>
-          <span title={listing?.path || ''}>{atRoots ? 'This computer' : listing?.path}</span>
+          <span title={listing?.path || ''}>{atRoots ? 'Este equipo' : listing?.path}</span>
         </div>
 
         {error && <div className="folder-browser-error">{error}</div>}
@@ -76,7 +76,7 @@ function FolderBrowser({ initialPath, onSelect, onClose }) {
               <Loader className="animate-spin" size={20} />
             </div>
           ) : entries.length === 0 ? (
-            <div className="folder-browser-empty">No subfolders</div>
+            <div className="folder-browser-empty">No hay subcarpetas</div>
           ) : (
             entries.map((entry) => (
               <button key={entry.path} className="folder-browser-item" onClick={() => open(entry.path)}>
@@ -93,15 +93,15 @@ function FolderBrowser({ initialPath, onSelect, onClose }) {
             {!atRoots && listing && (
               <>
                 <Image size={16} />
-                {listing.image_count} photos in this folder
+                {listing.image_count} fotos en esta carpeta
               </>
             )}
           </span>
           <button className="btn btn-secondary" onClick={onClose}>
-            Cancel
+            Cancelar
           </button>
           <button className="btn btn-primary" onClick={() => onSelect(listing.path)} disabled={loading || atRoots || !listing}>
-            Select this folder
+            Elegir esta carpeta
           </button>
         </div>
       </div>

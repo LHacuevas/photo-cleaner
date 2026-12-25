@@ -277,7 +277,7 @@ def rescue_folder(db: Session, name: str, path: str = '', recursive: bool = True
             except (OSError, ValueError) as e:
                 row.status, row.error = FAILED, str(e)[:1000]
                 result['failed'] += 1
-                logger.warning("Could not rescue %s: %s", item.rel_path, e)
+                logger.warning("No se ha podido rescatar %s: %s", item.rel_path, e)
             finally:
                 temp.unlink(missing_ok=True)
             db.commit()

@@ -5,6 +5,7 @@ import {
   Bookmark,
   FileImage,
   FlipHorizontal2,
+  HardDriveUpload,
   Loader,
   Map as MapIcon,
   MapPin,
@@ -17,6 +18,8 @@ import {
 } from 'lucide-react';
 import { apiErrorMessage, foldersAPI, photosAPI } from '../services/api';
 import BatchActionBar from '../components/BatchActionBar';
+import NewPhotosNotice from '../components/NewPhotosNotice';
+import ProjectBackupDialog from '../components/ProjectBackupDialog';
 import { LoupeButton } from '../components/Loupe';
 import PhotoViewer from '../components/PhotoViewer';
 import ProgressBar from '../components/ProgressBar';
@@ -33,6 +36,14 @@ import './Gallery.css';
 const PAGE_SIZE = 2000;
 const WEB_MODE = 'web';
 const SORT_STORAGE_KEY = 'gallery.sort';
+// Task states of the backend, as shown next to the photo counter
+const TASK_STATUS = {
+  pending: 'en espera',
+  running: 'en marcha',
+  completed: 'terminada',
+  failed: 'fallida',
+  cancelled: 'cancelada',
+};
 
 function storedSort() {
   try {
@@ -85,11 +96,14 @@ function Gallery() {
   const [imageRevision, setImageRevision] = useState(0);
   const [deleteNotice, setDeleteNotice] = useState(null);
   const [photoDetails, setPhotoDetails] = useState(null);
+  const [sendingToBackups, setSendingToBackups] = useState(false);
   const loadRequestRef = useRef(0);
   const appliedFocusRef = useRef(null);
   // Photos removed from the list while a load is in flight: the load must not bring them back
   const removedDuringLoadRef = useRef(new Set());
   const transformInFlightRef = useRef(false);
+  // Photo on screen: a reload may find it at another position (new photos before it)
+  const currentIdRef = useRef(null);
 
   const {
     taskId,
@@ -110,6 +124,9 @@ function Gallery() {
   const generatingWeb = backgroundTaskRunning && taskKind === 'web';
   // The list only has summaries; metadata and web version details come from /get for the current photo
   const currentSummary = photos[viewIndex];
+  useEffect(() => {
+    currentIdRef.current = currentSummary?.id ?? null;
+  }, [currentSummary?.id]);
   const currentPhoto = currentSummary && photoDetails?.id === currentSummary.id
     ? { ...photoDetails, ...currentSummary }
     : currentSummary;
@@ -160,11 +177,17 @@ function Gallery() {
       }
       setPhotos(loaded);
       setLoadedKey(key);
+      if (!progressive) {
+        const index = loaded.findIndex((photo) => photo.id === currentIdRef.current);
+        if (index >= 0) {
+          setCurrentIndex(index);
+        }
+      }
       const loadedIds = new Set(loaded.map((photo) => photo.id));
       setSelectedIds((prev) => new Set([...prev].filter((id) => loadedIds.has(id))));
     } catch (error) {
-      console.error('Error loading photos:', error);
-      toast.error(apiErrorMessage(error, 'Error loading photos'));
+      console.error('Error al cargar las fotos:', error);
+      toast.error(apiErrorMessage(error, 'No se han podido cargar las fotos'));
     } finally {
       if (requestId === loadRequestRef.current) {
         setLoading(false);
@@ -191,7 +214,7 @@ function Gallery() {
       const response = await foldersAPI.getStats(folderId);
       setFolderStats(response.data);
     } catch (error) {
-      console.error('Error loading stats:', error);
+      console.error('Error al cargar los datos de la carpeta:', error);
     }
   }, [folderId]);
 
@@ -275,7 +298,7 @@ function Gallery() {
           setPhotoDetails(response.data);
         }
       })
-      .catch((error) => console.error('Error loading photo details:', error));
+      .catch((error) => console.error('Error al cargar los datos de la foto:', error));
 
     return () => {
       cancelled = true;
@@ -300,7 +323,7 @@ function Gallery() {
       return;
     }
 
-    toast.error(`Background task failed: ${backgroundTaskError}`);
+    toast.error(`Ha fallado la tarea en segundo plano: ${backgroundTaskError}`);
     setTaskKind(null);
   }, [backgroundTaskError, toast]);
 
@@ -321,12 +344,22 @@ function Gallery() {
     }
   };
 
+  // Photos added by the notice's scan: shown now, and again once their dates are known
+  const handleRescanned = (scan) => {
+    loadPhotos();
+    loadFolderStats();
+    if (scan.analysis_task_id && !backgroundTaskRunning) {
+      setTaskKind('analysis');
+      setTaskId(scan.analysis_task_id);
+    }
+  };
+
   const handleGenerateWeb = () => startGeneration(
-    'web', () => photosAPI.generateWebAsync(folderId, WEB_MODE), 'Error generating web versions'
+    'web', () => photosAPI.generateWebAsync(folderId, WEB_MODE), 'No se han podido generar las versiones web'
   );
 
   const handleGenerateThumbs = () => startGeneration(
-    'thumbs', () => photosAPI.generateThumbsAsync(folderId), 'Error generating thumbnails'
+    'thumbs', () => photosAPI.generateThumbsAsync(folderId), 'No se han podido generar las miniaturas'
   );
 
   const handleToggleSelection = (photoId) => {
@@ -371,8 +404,8 @@ function Gallery() {
       )));
       setSelectedIds(failed); // failed photos stay selected so they can be retried
     } catch (error) {
-      console.error('Error in batch favorite:', error);
-      toast.error(apiErrorMessage(error, 'Error marking favorites'));
+      console.error('Error al marcar favoritas por lotes:', error);
+      toast.error(apiErrorMessage(error, 'No se han podido marcar las favoritas'));
     } finally {
       setBatchLoading(false);
     }
@@ -383,7 +416,7 @@ function Gallery() {
       return;
     }
 
-    if (!window.confirm(`Move ${selectedIds.size} photos to cancellate?`)) {
+    if (!window.confirm(`¿Mover ${selectedIds.size} fotos a cancellate?`)) {
       return;
     }
 
@@ -394,8 +427,8 @@ function Gallery() {
       removeFromList(succeeded); // failed photos stay listed and selected
       loadFolderStats();
     } catch (error) {
-      console.error('Error in batch delete:', error);
-      toast.error(apiErrorMessage(error, 'Error deleting photos'));
+      console.error('Error al borrar por lotes:', error);
+      toast.error(apiErrorMessage(error, 'No se han podido borrar las fotos'));
     } finally {
       setBatchLoading(false);
     }
@@ -444,8 +477,8 @@ function Gallery() {
         item.id === photo.id ? { ...item, is_favorite: response.data.is_favorite } : item
       )));
     } catch (error) {
-      console.error('Error toggling favorite:', error);
-      toast.error(apiErrorMessage(error, 'Error updating favorite'));
+      console.error('Error al cambiar la favorita:', error);
+      toast.error(apiErrorMessage(error, 'No se ha podido cambiar la favorita'));
     }
   };
 
@@ -460,8 +493,8 @@ function Gallery() {
       });
       loadFolderStats();
     } catch (error) {
-      console.error('Error deleting photo:', error);
-      toast.error(apiErrorMessage(error, 'Error deleting photo'));
+      console.error('Error al borrar la foto:', error);
+      toast.error(apiErrorMessage(error, 'No se ha podido borrar la foto'));
     }
   };
 
@@ -476,8 +509,8 @@ function Gallery() {
       await loadPhotos();
       await loadFolderStats();
     } catch (error) {
-      console.error('Error restoring photo:', error);
-      toast.error(apiErrorMessage(error, 'Error restoring photo'));
+      console.error('Error al recuperar la foto:', error);
+      toast.error(apiErrorMessage(error, 'No se ha podido recuperar la foto'));
     }
   };
 
@@ -504,11 +537,11 @@ function Gallery() {
   };
 
   const handleRotate = (degrees = 90) => transformCurrentPhoto(
-    (photoId) => photosAPI.rotate(photoId, degrees), 'Error rotating photo'
+    (photoId) => photosAPI.rotate(photoId, degrees), 'No se ha podido girar la foto'
   );
 
   const handleFlip = (direction = 'horizontal') => transformCurrentPhoto(
-    (photoId) => photosAPI.flip(photoId, direction), 'Error flipping photo'
+    (photoId) => photosAPI.flip(photoId, direction), 'No se ha podido voltear la foto'
   );
 
   const handleToggleImageVersion = () => {
@@ -579,7 +612,7 @@ function Gallery() {
   useEffect(() => {
     const handleKeyPress = (event) => {
       if (event.target.closest?.('input, textarea, select, [contenteditable="true"]')
-          || document.querySelector('.keyboard-shortcuts-overlay')) {
+          || document.querySelector('.keyboard-shortcuts-overlay, .dialog-backdrop')) {
         return;
       }
       // Ctrl+D, Ctrl+R, Ctrl+F... are browser shortcuts: they must not delete, rotate or favorite
@@ -608,7 +641,7 @@ function Gallery() {
     return (
       <div className="gallery-loading">
         <div className="spinner"></div>
-        <p>Loading photos...</p>
+        <p>Cargando fotos…</p>
       </div>
     );
   }
@@ -619,29 +652,34 @@ function Gallery() {
         {deleteNotice && (
           // The viewer (and its Undo) is gone once the last photo was deleted
           <div className="gallery-empty-undo">
-            <span>Moved {deleteNotice.filename} to cancellate</span>
+            <span>{deleteNotice.filename} movida a cancellate</span>
             <button className="btn btn-secondary" onClick={handleUndoDelete}>
-              Undo
+              Deshacer
             </button>
           </div>
         )}
-        <h2>No Photos Found</h2>
+        <NewPhotosNotice
+          folderId={folderId}
+          className="gallery-filter-bar"
+          onUpdated={handleRescanned}
+        />
+        <h2>No hay fotos</h2>
         {positionFilter || favoritesOnly ? (
           <>
             <p>
               {favoritesOnly && !positionFilter
-                ? 'No favorites yet: mark photos with the star (F).'
-                : 'No photos match this filter.'}
+                ? 'Todavía no hay favoritas: marca fotos con la estrella (F).'
+                : 'Ninguna foto cumple este filtro.'}
             </p>
             <button className="btn btn-primary" onClick={() => navigate(`/gallery/${folderId}`)}>
-              Show all photos
+              Ver todas las fotos
             </button>
           </>
         ) : (
           <>
-            <p>This folder does not contain any photos yet.</p>
+            <p>Esta carpeta todavía no contiene ninguna foto.</p>
             <button className="btn btn-primary" onClick={() => navigate('/')}>
-              Back to Home
+              Volver al inicio
             </button>
           </>
         )}
@@ -651,18 +689,25 @@ function Gallery() {
 
   return (
     <div className="gallery-page">
+      {sendingToBackups && (
+        <ProjectBackupDialog
+          folderId={Number(folderId)}
+          name={folderStats?.name || 'este proyecto'}
+          onClose={() => setSendingToBackups(false)}
+        />
+      )}
       <div className="gallery-header">
         <button className="btn btn-secondary" onClick={() => navigate('/')}>
           <ArrowLeft size={20} />
-          Back
+          Volver
         </button>
 
         <div className="gallery-info">
-          <h2>{folderStats?.name || 'Gallery'}</h2>
+          <h2>{folderStats?.name || 'Galería'}</h2>
           <ProgressBar current={viewIndex + 1} total={photos.length} />
           {taskId && (
             <span>
-              Task {backgroundStatus || 'pending'} {backgroundTaskRunning ? `(${backgroundProgress}%)` : ''}
+              Tarea {TASK_STATUS[backgroundStatus] || 'en espera'} {backgroundTaskRunning ? `(${backgroundProgress}%)` : ''}
             </span>
           )}
         </div>
@@ -677,10 +722,10 @@ function Gallery() {
               {generatingThumbs ? (
                 <>
                   <Loader className="animate-spin" size={20} />
-                  Generating...
+                  Generando…
                 </>
               ) : (
-                'Generate Thumbnails'
+                'Generar miniaturas'
               )}
             </button>
           )}
@@ -688,34 +733,43 @@ function Gallery() {
           <button
             className="btn btn-primary"
             onClick={() => navigate(`/compare/${folderId}`)}
-            title="Find and remove duplicates"
+            title="Buscar y quitar duplicados"
           >
             <Search size={20} />
-            Find Duplicates
+            Buscar duplicados
           </button>
 
           <button
             className="btn btn-primary"
             onClick={handleShowOnMap}
-            title="Photo map (M)"
+            title="Mapa de fotos (M)"
           >
             <MapIcon size={20} />
-            Map
+            Mapa
+          </button>
+
+          <button
+            className="btn btn-primary"
+            onClick={() => setSendingToBackups(true)}
+            title="Copiar este proyecto a los discos de backup"
+          >
+            <HardDriveUpload size={20} />
+            Enviar a los backups
           </button>
 
           <button
             className={`btn btn-secondary ${favoritesOnly ? 'btn-filter-active' : ''}`}
             onClick={handleToggleFavoritesOnly}
-            title={favoritesOnly ? 'Show all photos' : 'Show only favorites'}
+            title={favoritesOnly ? 'Ver todas las fotos' : 'Ver solo las favoritas'}
           >
             <Star size={20} fill={favoritesOnly ? 'currentColor' : 'none'} />
-            Favorites
+            Favoritas
           </button>
 
           <button
             className={`btn ${currentPhoto.is_favorite ? 'btn-warning' : 'btn-secondary'}`}
             onClick={handleToggleFavorite}
-            title="Favorite (F or *)"
+            title="Favorita (F o *)"
           >
             <Star size={20} fill={currentPhoto.is_favorite ? 'currentColor' : 'none'} />
           </button>
@@ -726,7 +780,7 @@ function Gallery() {
             className="btn btn-secondary"
             onClick={() => handleRotate(90)}
             disabled={rotationLoading}
-            title="Rotate 90 deg (R)"
+            title="Girar 90° (R)"
           >
             <RotateCw size={20} />
           </button>
@@ -735,7 +789,7 @@ function Gallery() {
             className="btn btn-secondary"
             onClick={() => handleFlip('horizontal')}
             disabled={rotationLoading}
-            title="Flip Horizontal (H)"
+            title="Voltear en horizontal (H)"
           >
             <FlipHorizontal2 size={20} />
           </button>
@@ -744,7 +798,7 @@ function Gallery() {
             className="btn btn-info"
             onClick={handleGenerateWeb}
             disabled={generatingWeb}
-            title="Generate Web Version (WhatsApp photos are skipped: already compressed)"
+            title="Generar versiones web (las fotos de WhatsApp se saltan: ya están comprimidas)"
           >
             {generatingWeb ? <Loader size={20} className="spinning" /> : <Monitor size={20} />}
           </button>
@@ -753,7 +807,7 @@ function Gallery() {
             className="btn btn-info"
             onClick={handleGenerateThumbs}
             disabled={generatingThumbs}
-            title="Generate Thumbnails"
+            title="Generar miniaturas"
           >
             {generatingThumbs ? <Loader size={20} className="spinning" /> : <FileImage size={20} />}
           </button>
@@ -763,10 +817,10 @@ function Gallery() {
             onClick={handleToggleImageVersion}
             title={
               currentPhoto.has_web
-                ? (isShowingWebVersion ? 'Show original (V)' : 'Show web version (V)')
+                ? (isShowingWebVersion ? 'Ver el original (V)' : 'Ver la versión web (V)')
                 : (currentPhoto.is_whatsapp
-                  ? 'WhatsApp photo: already compressed, it needs no web version'
-                  : 'No web version available')
+                  ? 'Foto de WhatsApp: ya está comprimida, no necesita versión web'
+                  : 'No hay versión web')
             }
             disabled={!currentPhoto.has_web}
           >
@@ -777,25 +831,31 @@ function Gallery() {
           <button
             className="btn btn-danger"
             onClick={handleDelete}
-            title="Delete (D or Del)"
+            title="Borrar (D o Supr)"
           >
             <Trash2 size={20} />
           </button>
         </div>
       </div>
 
+      <NewPhotosNotice
+        folderId={folderId}
+        className="gallery-filter-bar"
+        onUpdated={handleRescanned}
+      />
+
       {(positionFilter || favoritesOnly) && (
         <div className="gallery-filter-bar">
           {positionFilter ? <MapPin size={16} /> : <Star size={16} fill="currentColor" />}
           {!positionFilter && (
-            <span>Showing {photos.length} favorite photos</span>
+            <span>Se ven {photos.length} fotos favoritas</span>
           )}
           {positionFilter?.type === 'area' && (
-            <span>Showing {photos.length} {favoritesOnly ? 'favorite ' : ''}photos in the selected map area</span>
+            <span>Se ven {photos.length} fotos {favoritesOnly ? 'favoritas ' : ''}de la zona seleccionada en el mapa</span>
           )}
           {positionFilter?.type === 'near' && (
             <span>
-              Showing {photos.length} {favoritesOnly ? 'favorite ' : ''}photos within{' '}
+              Se ven {photos.length} fotos {favoritesOnly ? 'favoritas ' : ''}a menos de{' '}
               <select
                 value={positionFilter.params.radius_km}
                 onChange={(event) => handleChangeRadius(Number(event.target.value))}
@@ -810,12 +870,12 @@ function Gallery() {
           )}
           {positionFilter?.type === 'area' && (
             <button className="btn btn-secondary" onClick={() => navigate(`/map/${folderId}`)}>
-              Back to map
+              Volver al mapa
             </button>
           )}
-          <button className="btn btn-secondary" onClick={() => navigate(`/gallery/${folderId}`)} title="Show all photos">
+          <button className="btn btn-secondary" onClick={() => navigate(`/gallery/${folderId}`)} title="Ver todas las fotos">
             <X size={16} />
-            Show all
+            Ver todas
           </button>
         </div>
       )}
@@ -824,12 +884,12 @@ function Gallery() {
         <div className="gallery-filter-bar gallery-resume-bar">
           <Bookmark size={16} />
           <span>
-            Continuing where you left off: photo {viewIndex + 1} of {photos.length}
+            Sigues por donde ibas: foto {viewIndex + 1} de {photos.length}
           </span>
-          <button className="btn btn-secondary" onClick={handleStartOver} title="Go to the first photo (Home)">
-            Start from the first photo
+          <button className="btn btn-secondary" onClick={handleStartOver} title="Ir a la primera foto (Inicio)">
+            Empezar por la primera foto
           </button>
-          <button className="btn btn-secondary" onClick={() => setResumeNotice(null)} title="Close">
+          <button className="btn btn-secondary" onClick={() => setResumeNotice(null)} title="Cerrar">
             <X size={16} />
           </button>
         </div>

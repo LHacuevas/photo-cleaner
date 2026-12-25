@@ -35,14 +35,14 @@ const isWhatsApp = (path) => /whatsapp/i.test(path) || /(^|\/)VID-\d{8}-WA\d+/i.
 
 // Columns of the list of videos to reduce: how each one sorts (first click: biggest first, except names)
 const COLUMNS = [
-  { key: 'name', label: 'Video', value: (v) => v.rel_path.split('/').pop().toLowerCase(), text: true },
-  { key: 'quality', label: 'Quality', value: (v) => Math.max(v.width, v.height) },
-  { key: 'duration', label: 'Length', value: (v) => v.duration, num: true },
+  { key: 'name', label: 'Vídeo', value: (v) => v.rel_path.split('/').pop().toLowerCase(), text: true },
+  { key: 'quality', label: 'Calidad', value: (v) => Math.max(v.width, v.height) },
+  { key: 'duration', label: 'Duración', value: (v) => v.duration, num: true },
   { key: 'mbps', label: 'Mbps', value: (v) => v.mbps, num: true },
-  { key: 'size', label: 'Size', value: (v) => v.size, num: true },
-  { key: 'estimated', label: '≈ Reduced', value: (v) => v.estimated_size, num: true },
-  { key: 'saves', label: 'Saves', value: (v) => v.size - v.estimated_size, num: true },
-  { key: 'disks', label: 'Disks', value: (v) => v.disks, num: true },
+  { key: 'size', label: 'Tamaño', value: (v) => v.size, num: true },
+  { key: 'estimated', label: '≈ Reducido', value: (v) => v.estimated_size, num: true },
+  { key: 'saves', label: 'Ahorra', value: (v) => v.size - v.estimated_size, num: true },
+  { key: 'disks', label: 'Discos', value: (v) => v.disks, num: true },
 ];
 
 function resolution(width, height) {
@@ -61,7 +61,7 @@ function TaskProgress({ status, progress, label }) {
     <div className="dialog-progress">
       <div className="review-progress"><span style={{ width: `${progress}%` }} /></div>
       <span className="archive-muted">
-        {status === 'completed' ? 'Done' : status === 'failed' ? 'Failed' : status === 'cancelled' ? 'Stopped' : `${label}… ${progress}%`}
+        {status === 'completed' ? 'Terminado' : status === 'failed' ? 'Ha fallado' : status === 'cancelled' ? 'Parado' : `${label}… ${progress}%`}
       </span>
     </div>
   );
@@ -108,7 +108,7 @@ function FindVideos({ volumes, onReduced }) {
       setFound(response.data.videos);
       setChosen(new Set(response.data.videos.map((v) => v.sha256)));
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'Cannot look for videos'));
+      toast.error(apiErrorMessage(err, 'No se pueden buscar los vídeos'));
     } finally {
       setSearching(false);
     }
@@ -126,7 +126,7 @@ function FindVideos({ volumes, onReduced }) {
       const response = await catalogAPI.reduceVideos(volume, path, selected.map((v) => v.sha256));
       setTaskId(response.data.task_id);
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'Cannot start reducing'));
+      toast.error(apiErrorMessage(err, 'No se puede empezar a reducir'));
     }
   };
 
@@ -148,21 +148,21 @@ function FindVideos({ volumes, onReduced }) {
 
   return (
     <section className="videos-section">
-      <h2><span className="videos-step">1</span> Find heavy videos</h2>
+      <h2><span className="videos-step">1</span> Buscar vídeos pesados</h2>
       <p className="archive-muted">
-        Videos whose bitrate is high for their size, from the folder of a connected disk. They are reduced on this PC
-        (H.265 with the Intel graphics), the disk is only read: nothing changes on it until you choose.
+        Vídeos con una tasa de bits alta para su tamaño, de la carpeta de un disco conectado. Se reducen en este PC
+        (H.265 con la gráfica Intel) y el disco solo se lee: en él no cambia nada hasta que elijas.
       </p>
       <div className="compare-pickers">
         <label>
-          <span className="archive-muted">Disk</span>
+          <span className="archive-muted">Disco</span>
           <select className="input" value={volume} onChange={(e) => setSearchParams({ volume: e.target.value })}>
-            {connected.length === 0 && <option value="">No disk connected</option>}
+            {connected.length === 0 && <option value="">Ningún disco conectado</option>}
             {connected.map((v) => <option key={v.name} value={v.name}>{v.name} ({v.root})</option>)}
           </select>
         </label>
         <label className="videos-path">
-          <span className="archive-muted">Folder (empty: the whole disk)</span>
+          <span className="archive-muted">Carpeta (vacío: todo el disco)</span>
           <input
             className="input"
             value={path}
@@ -172,35 +172,35 @@ function FindVideos({ volumes, onReduced }) {
           />
         </label>
         <button type="button" className="btn btn-secondary" onClick={find} disabled={!volume || searching || isRunning}>
-          <Search size={16} /> {searching ? 'Reading the videos…' : 'Find'}
+          <Search size={16} /> {searching ? 'Leyendo los vídeos…' : 'Buscar'}
         </button>
       </div>
 
-      {found && found.length === 0 && <p className="archive-muted">No video left to reduce in this folder.</p>}
+      {found && found.length === 0 && <p className="archive-muted">En esta carpeta no quedan vídeos por reducir.</p>}
       {found && found.length > 0 && (
         <>
           <div className="videos-bar">
             <span>
-              <strong>{selected.length.toLocaleString()}</strong> of {sorted.length.toLocaleString()} videos ·
-              {' '}{size(bytes)} → about {size(bytes - saves)} · <strong>saves about {size(saves)}</strong>
-              <span className="archive-muted"> · {duration(seconds)} of video, about {duration(seconds / 3)} to reduce</span>
+              <strong>{selected.length.toLocaleString()}</strong> de {sorted.length.toLocaleString()} vídeos ·
+              {' '}{size(bytes)} → unos {size(bytes - saves)} · <strong>ahorra unos {size(saves)}</strong>
+              <span className="archive-muted"> · {duration(seconds)} de vídeo, unos {duration(seconds / 3)} en reducirlos</span>
             </span>
             <span>
               {whatsAppCount > 0 && (
-                <label className="archive-check" title="Sent or received by WhatsApp: already compressed, they gain little">
+                <label className="archive-check" title="Enviados o recibidos por WhatsApp: ya están comprimidos, ganan poco">
                   <input type="checkbox" checked={hideWhatsApp} onChange={(e) => setHideWhatsApp(e.target.checked)} />
-                  Hide WhatsApp ({whatsAppCount.toLocaleString()})
+                  Ocultar los de WhatsApp ({whatsAppCount.toLocaleString()})
                 </label>
               )}
-              <button type="button" className="archive-chip" onClick={() => setChosen(new Set(sorted.map((v) => v.sha256)))}>All</button>
-              <button type="button" className="archive-chip" onClick={() => setChosen(new Set())}>None</button>
+              <button type="button" className="archive-chip" onClick={() => setChosen(new Set(sorted.map((v) => v.sha256)))}>Todos</button>
+              <button type="button" className="archive-chip" onClick={() => setChosen(new Set())}>Ninguno</button>
               <button
                 type="button"
                 className="btn btn-primary"
                 disabled={!selected.length || isRunning || !!taskId && !['completed', 'failed', 'cancelled'].includes(status)}
                 onClick={start}
               >
-                <Film size={16} /> Reduce {selected.length.toLocaleString()} videos
+                <Film size={16} /> Reducir {selected.length.toLocaleString()} vídeos
               </button>
             </span>
           </div>
@@ -247,10 +247,10 @@ function FindVideos({ volumes, onReduced }) {
       )}
       {taskId && (
         <>
-          <TaskProgress status={status} progress={progress} label="Reducing" />
+          <TaskProgress status={status} progress={progress} label="Reduciendo" />
           {isRunning && (
             <button type="button" className="archive-chip" onClick={() => catalogAPI.cancelTask(taskId)}>
-              Stop after the current video
+              Parar tras el vídeo actual
             </button>
           )}
         </>
@@ -258,9 +258,9 @@ function FindVideos({ volumes, onReduced }) {
       {error && <p className="dialog-warn-text">{error}</p>}
       {result && (
         <p className="archive-muted">
-          {result.pending} ready to review, saving {size(result.saved_bytes)}
-          {result.not_worth > 0 && ` · ${result.not_worth} hardly got smaller (left as they are)`}
-          {result.failed > 0 && ` · ${result.failed} could not be reduced`}
+          {result.pending} listos para revisar, ahorran {size(result.saved_bytes)}
+          {result.not_worth > 0 && ` · ${result.not_worth} apenas bajaban de tamaño (se quedan como están)`}
+          {result.failed > 0 && ` · ${result.failed} no se han podido reducir`}
         </p>
       )}
     </section>
@@ -287,7 +287,7 @@ function Outdated({ count, onDone }) {
       const response = await catalogAPI.reencodeVideos();
       setTaskId(response.data.task_id);
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'Cannot start'));
+      toast.error(apiErrorMessage(err, 'No se puede empezar'));
     }
   };
   return (
@@ -295,33 +295,33 @@ function Outdated({ count, onDone }) {
       <p className="archive-muted">
         {count > 0 && (
           <>
-            {count.toLocaleString()} reduced videos were made with an older setting: they have few keyframes, so
-            jumping to a minute is slow. Make them again (the originals are read from the connected disks).{' '}
+            {count.toLocaleString()} vídeos reducidos se hicieron con un ajuste antiguo: tienen pocos fotogramas clave, así que
+            saltar a un minuto es lento. Vuelve a hacerlos (los originales se leen de los discos conectados).{' '}
           </>
         )}
         <button type="button" className="archive-chip" disabled={!count || isRunning} onClick={start}>
-          Make them again
+          Volver a hacerlos
         </button>
       </p>
-      {taskId && <TaskProgress status={status} progress={progress} label="Reducing again" />}
+      {taskId && <TaskProgress status={status} progress={progress} label="Reduciendo otra vez" />}
       {isRunning && (
         <button type="button" className="archive-chip" onClick={() => catalogAPI.cancelTask(taskId)}>
-          Stop after the current video
+          Parar tras el vídeo actual
         </button>
       )}
       {error && <p className="dialog-warn-text">{error}</p>}
       {result && (
         <p className="archive-muted">
-          {result.redone} made again
-          {result.not_connected > 0 && ` · ${result.not_connected} wait for their disk to be connected`}
-          {result.failed > 0 && ` · ${result.failed} failed (the old version is kept)`}
+          {result.redone} hechos de nuevo
+          {result.not_connected > 0 && ` · ${result.not_connected} esperan a que conectes su disco`}
+          {result.failed > 0 && ` · ${result.failed} han fallado (se conserva la versión anterior)`}
         </p>
       )}
     </section>
   );
 }
 
-const CHOICE_TEXT = { reduced: 'kept the reduced one', original: 'kept the original', none: 'deleted' };
+const CHOICE_TEXT = { reduced: 'te quedas con el reducido', original: 'te quedas con el original', none: 'borrados los dos' };
 
 // onDecided(shas): those videos are decided; the page drops them at once and refreshes in the background
 function Review({ pending, onDecided }) {
@@ -338,9 +338,9 @@ function Review({ pending, onDecided }) {
   }
   const decide = async (keep) => {
     if (keep === 'none' && !window.confirm(
-      `Delete «${video.rel_path.split('/').pop()}», both versions?\n\n`
-      + 'The reduced one is deleted from this PC. The original is moved to the _papelera folder of every disk '
-      + 'that has it (in step 3), and you empty that folder by hand.',
+      `¿Borrar «${video.rel_path.split('/').pop()}», las dos versiones?\n\n`
+      + 'El reducido se borra de este PC. El original se mueve a la carpeta _papelera de cada disco '
+      + 'que lo tenga (en el paso 3), y esa carpeta la vacías tú a mano.',
     )) {
       return;
     }
@@ -350,27 +350,27 @@ function Review({ pending, onDecided }) {
       setLast(`${video.rel_path.split('/').pop()}: ${CHOICE_TEXT[keep]}`);
       onDecided([video.original_sha256]);
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'Cannot save the choice'));
+      toast.error(apiErrorMessage(err, 'No se puede guardar la elección'));
     } finally {
       setBusy(null);
     }
   };
   const acceptAll = async () => {
-    if (!window.confirm(`Keep the reduced version of the ${pending.length} videos still to review?`)) {
+    if (!window.confirm(`¿Quedarte con la versión reducida de los ${pending.length} vídeos que quedan por revisar?`)) {
       return;
     }
     setBusy('all');
     try {
       const response = await catalogAPI.acceptAllVideos();
-      setLast(`${response.data.accepted} videos: kept the reduced one`);
+      setLast(`${response.data.accepted} vídeos: te quedas con el reducido`);
       onDecided(pending.map((v) => v.original_sha256));
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'Cannot save the choice'));
+      toast.error(apiErrorMessage(err, 'No se puede guardar la elección'));
     } finally {
       setBusy(null);
     }
   };
-  const saving = (keep, label) => (busy === keep ? 'Saving…' : label);
+  const saving = (keep, label) => (busy === keep ? 'Guardando…' : label);
   // The two players go together: moving the bar, playing or pausing one does the same to the other.
   // Each change on the other player fires its own event, which finds them already equal and stops there.
   const linked = (self, other) => ({
@@ -405,8 +405,8 @@ function Review({ pending, onDecided }) {
 
   return (
     <section className="videos-section">
-      <h2><span className="videos-step">2</span> Choose: original or reduced ({pending.length.toLocaleString()} to review)</h2>
-      {last && <div className="videos-last"><CheckCircle2 size={14} className="dialog-ok" /> Saved — {last}</div>}
+      <h2><span className="videos-step">2</span> Elegir: original o reducido ({pending.length.toLocaleString()} por revisar)</h2>
+      {last && <div className="videos-last"><CheckCircle2 size={14} className="dialog-ok" /> Guardado — {last}</div>}
       <div className="videos-bar">
         <span className="videos-name" title={video.rel_path}>
           <strong>{video.rel_path.split('/').pop()}</strong>
@@ -429,11 +429,11 @@ function Review({ pending, onDecided }) {
               <img src={catalogImages.thumb(video.original_sha256)} alt="" />
             )}
           </div>
-          {!video.connected && <div className="archive-muted">Connect «{video.volume}» to play the original</div>}
+          {!video.connected && <div className="archive-muted">Conecta «{video.volume}» para reproducir el original</div>}
         </div>
         <div className="photo-side">
           <div className="photo-side-title">
-            Reduced · {size(video.reduced_size)} <span className="videos-saved">−{Math.round((100 * saved) / video.original_size)}%</span>
+            Reducido · {size(video.reduced_size)} <span className="videos-saved">−{Math.round((100 * saved) / video.original_size)}%</span>
           </div>
           <div className="photo-frame">
             {/* Muted: the same sound as the original, which would echo (its own volume control unmutes it) */}
@@ -447,25 +447,25 @@ function Review({ pending, onDecided }) {
           {resolution(video.width, video.height)} · {duration(video.duration)} · {video.codec} → H.265 ({video.encoder})
         </span>
         <span>
-          {video.connected && <span className="archive-muted">The two players move together</span>}
+          {video.connected && <span className="archive-muted">Los dos reproductores van a la vez</span>}
           <button
             type="button"
             className="btn btn-secondary videos-delete"
             disabled={!!busy}
             onClick={() => decide('none')}
-            title="I do not want this video: the original goes to _papelera on every disk, the reduced one is deleted"
+            title="No quiero este vídeo: el original va a _papelera en todos los discos y el reducido se borra"
           >
-            <Trash2 size={16} /> {saving('none', 'Delete both')}
+            <Trash2 size={16} /> {saving('none', 'Borrar los dos')}
           </button>
           <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => decide('original')}>
-            {saving('original', 'Keep the original')}
+            {saving('original', 'Quedarme el original')}
           </button>
           <button type="button" className="btn btn-primary" disabled={!!busy} onClick={() => decide('reduced')}>
-            {saving('reduced', `Keep the reduced one (saves ${size(saved)})`)}
+            {saving('reduced', `Quedarme el reducido (ahorra ${size(saved)})`)}
           </button>
           {pending.length > 1 && (
             <button type="button" className="archive-chip" disabled={!!busy} onClick={acceptAll}>
-              {saving('all', `Reduced for all ${pending.length}`)}
+              {saving('all', `Reducido para los ${pending.length}`)}
             </button>
           )}
         </span>
@@ -496,7 +496,7 @@ function Apply({ toApply, setAside, trash, onApplied }) {
       const response = await catalogAPI.applyVideos();
       setTaskId(response.data.task_id);
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'Cannot start'));
+      toast.error(apiErrorMessage(err, 'No se puede empezar'));
     }
   };
 
@@ -504,42 +504,42 @@ function Apply({ toApply, setAside, trash, onApplied }) {
     return null;
   }
   const work = [
-    videos > 0 && `put ${videos.toLocaleString()} reduced videos (saves ${size(saves)})`,
-    trashed > 0 && `move ${trashed.toLocaleString()} deleted videos to _papelera (${size(trashedBytes)})`,
-  ].filter(Boolean).join(' and ');
+    videos > 0 && `poner ${videos.toLocaleString()} vídeos reducidos (ahorra ${size(saves)})`,
+    trashed > 0 && `mover ${trashed.toLocaleString()} vídeos borrados a _papelera (${size(trashedBytes)})`,
+  ].filter(Boolean).join(' y ');
   return (
     <section className="videos-section">
-      <h2><span className="videos-step">3</span> Put the reduced videos on the disks</h2>
+      <h2><span className="videos-step">3</span> Poner los vídeos reducidos en los discos</h2>
       <p className="archive-muted">
-        On every disk that has the original: the original is moved to <code>_originales_reemplazados</code> on that
-        disk (not deleted) and the reduced video takes its place, with the same name and date, checked after copying.
-        The videos you chose to delete are moved to <code>_papelera</code> on each disk.
-        A disk connected later gets it the next time.
+        En cada disco que tenga el original: el original se mueve a <code>_originales_reemplazados</code> en ese
+        disco (no se borra) y el vídeo reducido ocupa su sitio, con el mismo nombre y fecha, comprobado tras copiarlo.
+        Los vídeos que elegiste borrar se mueven a <code>_papelera</code> en cada disco.
+        Un disco que conectes más tarde lo recibe la próxima vez.
       </p>
       {disks.map(([name, d]) => (
         <div key={name} className="videos-disk">
           <HardDrive size={14} /> <strong>{name}</strong>:
-          {d.videos > 0 && ` ${d.videos.toLocaleString()} reduced videos, saves ${size(d.saves)}`}
+          {d.videos > 0 && ` ${d.videos.toLocaleString()} vídeos reducidos, ahorra ${size(d.saves)}`}
           {d.videos > 0 && d.trash > 0 && ' ·'}
-          {d.trash > 0 && ` ${d.trash.toLocaleString()} to _papelera (${size(d.trash_bytes)})`}
-          {d.connected ? <span className="dialog-ok"> · connected</span> : <span className="dialog-warn"> · not connected</span>}
+          {d.trash > 0 && ` ${d.trash.toLocaleString()} a _papelera (${size(d.trash_bytes)})`}
+          {d.connected ? <span className="dialog-ok"> · conectado</span> : <span className="dialog-warn"> · sin conectar</span>}
         </div>
       ))}
       {disks.length > 0 && (
         <button type="button" className="btn btn-primary" disabled={!work || isRunning} onClick={start}>
-          {work ? `On the connected disks: ${work}` : 'Connect a disk to go on'}
+          {work ? `En los discos conectados: ${work}` : 'Conecta un disco para seguir'}
         </button>
       )}
-      {taskId && <TaskProgress status={status} progress={progress} label="Replacing" />}
+      {taskId && <TaskProgress status={status} progress={progress} label="Sustituyendo" />}
       {error && <p className="dialog-warn-text">{error}</p>}
       {result && (
         <div className="dialog-result">
-          <CheckCircle2 size={14} className="dialog-ok" /> {result.replaced} replaced, {size(result.saved_bytes)} freed
-          once the originals set aside are deleted
-          {result.trashed > 0 && ` · ${result.trashed} moved to _papelera (${size(result.trashed_bytes)})`}
+          <CheckCircle2 size={14} className="dialog-ok" /> {result.replaced} sustituidos; se liberarán {size(result.saved_bytes)}
+          cuando se borren los originales apartados
+          {result.trashed > 0 && ` · ${result.trashed} movidos a _papelera (${size(result.trashed_bytes)})`}
           {result.error_count > 0 && (
             <details>
-              <summary className="dialog-warn-text">{result.error_count} could not be replaced</summary>
+              <summary className="dialog-warn-text">{result.error_count} no se han podido sustituir</summary>
               {result.errors.map((e) => <div key={e.path} className="archive-muted">{e.path}: {e.error}</div>)}
             </details>
           )}
@@ -547,26 +547,26 @@ function Apply({ toApply, setAside, trash, onApplied }) {
       )}
       {Object.keys(setAside).length > 0 && (
         <div className="videos-aside">
-          <strong>Originals set aside</strong>
+          <strong>Originales apartados</strong>
           {Object.entries(setAside).map(([name, a]) => (
             <div key={name} className="archive-muted">
-              {name}: {a.videos.toLocaleString()} videos, {size(a.bytes)} in <code>_originales_reemplazados</code>
+              {name}: {a.videos.toLocaleString()} vídeos, {size(a.bytes)} en <code>_originales_reemplazados</code>
             </div>
           ))}
           <div className="archive-muted">
-            Delete that folder by hand once the reduced videos are on every disk: that is when the space is freed.
+            Borra esa carpeta a mano cuando los vídeos reducidos estén en todos los discos: es entonces cuando se libera el espacio.
           </div>
         </div>
       )}
       {Object.keys(trash).length > 0 && (
         <div className="videos-aside">
-          <strong>Deleted videos</strong>
+          <strong>Vídeos borrados</strong>
           {Object.entries(trash).map(([name, a]) => (
             <div key={name} className="archive-muted">
-              {name}: {a.videos.toLocaleString()} videos, {size(a.bytes)} in <code>_papelera</code>
+              {name}: {a.videos.toLocaleString()} vídeos, {size(a.bytes)} en <code>_papelera</code>
             </div>
           ))}
-          <div className="archive-muted">Empty that folder by hand when you are sure.</div>
+          <div className="archive-muted">Vacía esa carpeta a mano cuando tengas la seguridad de que no los quieres.</div>
         </div>
       )}
     </section>
@@ -587,12 +587,12 @@ function ArchiveVideos() {
   const loadOverview = useCallback(() => (
     catalogAPI.videosOverview()
       .then((response) => setOverview(dropDecided(response.data)))
-      .catch((err) => toast.error(apiErrorMessage(err, 'Cannot load the reduced videos')))
+      .catch((err) => toast.error(apiErrorMessage(err, 'No se pueden cargar los vídeos reducidos')))
   ), [toast]);
   const load = useCallback(() => {
     catalogAPI.volumes(true)
       .then((response) => setVolumes(response.data))
-      .catch((err) => toast.error(apiErrorMessage(err, 'Cannot load the catalogued disks')));
+      .catch((err) => toast.error(apiErrorMessage(err, 'No se pueden cargar los discos catalogados')));
     loadOverview();
   }, [toast, loadOverview]);
   // The next video shows at once; step 3's numbers catch up in the background (no need to look at the disks)
@@ -613,7 +613,7 @@ function ArchiveVideos() {
           <button type="button" className="btn btn-secondary archive-back" onClick={() => navigate('/archive')}>
             <ArrowLeft size={18} />
           </button>
-          <h1>Reduce videos</h1>
+          <h1>Reducir vídeos</h1>
         </div>
       </div>
       <div className="archive-content">
@@ -625,7 +625,7 @@ function ArchiveVideos() {
         )}
         {overview?.failed.length > 0 && (
           <details className="videos-section">
-            <summary className="dialog-warn-text">{overview.failed.length} videos could not be reduced</summary>
+            <summary className="dialog-warn-text">{overview.failed.length} vídeos no se han podido reducir</summary>
             {overview.failed.map((v) => (
               <div key={v.original_sha256} className="archive-muted">{v.volume}: {v.rel_path} — {v.error}</div>
             ))}

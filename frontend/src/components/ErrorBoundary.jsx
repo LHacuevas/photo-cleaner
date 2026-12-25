@@ -13,7 +13,7 @@ class ErrorBoundary extends Component {
   }
 
   componentDidCatch(error, info) {
-    console.error('Unhandled UI error:', error, info.componentStack);
+    console.error('Error no controlado en la interfaz:', error, info.componentStack);
   }
 
   render() {
@@ -23,14 +23,14 @@ class ErrorBoundary extends Component {
 
     return (
       <div className="error-boundary">
-        <h2>Something went wrong</h2>
+        <h2>Algo ha ido mal</h2>
         <p>{this.state.error.message}</p>
         <div className="error-boundary-actions">
           <button className="btn btn-primary" onClick={() => window.location.reload()}>
-            Reload
+            Recargar
           </button>
           <button className="btn btn-secondary" onClick={() => window.location.assign('/')}>
-            Back to Home
+            Volver al inicio
           </button>
         </div>
       </div>

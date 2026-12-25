@@ -165,7 +165,7 @@ def test_place_search_offline(client, monkeypatch):
     response = client.get("/api/geo/search", params={"q": "Granada"})
 
     assert response.status_code == 502
-    assert "unavailable" in response.json()["detail"]
+    assert "no está disponible" in response.json()["detail"]
 
 
 def test_favorites_filter_combines_with_position(client, geo_folder):

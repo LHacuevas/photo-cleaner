@@ -11,10 +11,10 @@ const GIVES = 'gives';
 const FAVORITES = 'favorites';
 const OUT = 'out';
 const ROLES = [
-  [BOTH, 'Gives and receives'],
-  [FAVORITES, 'Gives, receives only favorites'],
-  [GIVES, 'Only gives'],
-  [OUT, 'Left out'],
+  [BOTH, 'Da y recibe'],
+  [FAVORITES, 'Da, y recibe solo favoritas'],
+  [GIVES, 'Solo da'],
+  [OUT, 'No participa'],
 ];
 
 // Every connected backup disk takes part; the PC and the unplugged disks are left out
@@ -54,7 +54,7 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
       const response = await catalogAPI.syncPlan(sources, targets, conflicts, favoritesOnly);
       setPlan(response.data);
     } catch (err) {
-      setPlanError(apiErrorMessage(err, 'Cannot work out what each disk lacks'));
+      setPlanError(apiErrorMessage(err, 'No se puede calcular qué le falta a cada disco'));
     } finally {
       setPlanning(false);
     }
@@ -66,7 +66,7 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
       const response = await catalogAPI.syncRun(sources, targets, conflicts, favoritesOnly);
       setTaskId(response.data.task_id);
     } catch (err) {
-      setStartError(apiErrorMessage(err, 'Cannot start the sync'));
+      setStartError(apiErrorMessage(err, 'No se puede empezar la sincronización'));
     }
   };
 
@@ -86,15 +86,15 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
     <div className="dialog-backdrop" onClick={isRunning ? undefined : close} role="dialog" aria-modal="true">
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-head">
-          <h3><RefreshCw size={18} /> Sync the backup disks</h3>
-          {!isRunning && <button type="button" className="archive-chip" onClick={close} aria-label="Close"><X size={16} /></button>}
+          <h3><RefreshCw size={18} /> Sincronizar los discos de backup</h3>
+          {!isRunning && <button type="button" className="archive-chip" onClick={close} aria-label="Cerrar"><X size={16} /></button>}
         </div>
 
         <div className="dialog-body">
           <p className="archive-muted">
-            Each disk that receives gets everything it lacks of the others, whole disks, into the folder that pairs
-            with the one it comes from. Every photo is copied once, from the first disk that has it, and of two versions
-            of a photo only the larger one. Every copy is read back and checked; nothing is overwritten or deleted.
+            Cada disco que recibe obtiene todo lo que le falta de los demás, discos enteros, en la carpeta que se corresponde
+            con la de origen. Cada foto se copia una vez, del primer disco que la tiene, y de dos versiones de una foto
+            solo la más grande. Cada copia se relee y se comprueba; no se sobrescribe ni se borra nada.
           </p>
 
           <div className="dialog-disks">
@@ -106,12 +106,12 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
                   value={roles[v.name]}
                   disabled={!!taskId}
                   onChange={(e) => change(() => setRoles((current) => ({ ...current, [v.name]: e.target.value })))}
-                  aria-label={`What ${v.name} does`}
+                  aria-label={`Qué hace ${v.name}`}
                 >
                   {ROLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
                 {roles[v.name] !== OUT && (
-                  <label className="archive-check dialog-target" title="New folders are laid out as on this disk">
+                  <label className="archive-check dialog-target" title="Las carpetas nuevas se organizan como en este disco">
                     <input
                       type="radio"
                       name="sync-reference"
@@ -119,7 +119,7 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
                       disabled={!!taskId}
                       onChange={() => change(() => setReference(v.name))}
                     />
-                    layout reference
+                    carpetas de referencia
                   </label>
                 )}
                 <DiskState volume={v} />
@@ -127,9 +127,9 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
             ))}
           </div>
           <p className="archive-muted">
-            «Only gives»: a disk that is too small or in poor health passes on what only it has, and receives nothing.
-            «Receives only favorites»: a small disk gets the photos and videos marked as favorites, in the same folders
-            as on the others.
+            «Solo da»: un disco demasiado pequeño o en mal estado pasa a los demás lo que solo tiene él, y no recibe nada.
+            «Da, y recibe solo favoritas»: un disco pequeño recibe las fotos y vídeos marcados como favoritos, en las
+            mismas carpetas que en los demás.
           </p>
 
           {plan && (conflicts || plan.plans.some((p) => p.conflicts > 0)) && (
@@ -140,28 +140,28 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
                 disabled={!!taskId}
                 onChange={(e) => change(() => setConflicts(e.target.checked))}
               />
-              Also copy the files whose name is taken there by a different file, as «name (2)». Usually it is the
-              same photo edited or rotated: look at them first in Compare.
+              Copiar también los archivos cuyo nombre ya tiene allí un archivo distinto, como «nombre (2)». Suele ser la
+              misma foto editada o girada: míralos antes en «Comparar discos».
             </label>
           )}
           {planError && <p className="dialog-warn-text">{planError}</p>}
-          {planning && <p className="archive-muted">Comparing every disk with the others… (a few seconds per pair)</p>}
+          {planning && <p className="archive-muted">Comparando cada disco con los demás… (unos segundos por pareja)</p>}
           {plan && Object.keys(plan.changes || {}).length > 0 && (
             <div className="dialog-plan">
-              <div className="dialog-plan-head"><strong>First, your decisions</strong> (minimized and discarded photos):</div>
+              <div className="dialog-plan-head"><strong>Primero, tus decisiones</strong> (fotos minimizadas y descartadas):</div>
               <ul>
                 {Object.entries(plan.changes).map(([name, c]) => (
                   <li key={name}>
                     {name}: {[
-                      c.reduce ? `${c.reduce.toLocaleString()} replaced by their smaller version (saves ${formatFileSize(c.saves) || '0 B'})` : null,
-                      c.trash ? `${c.trash.toLocaleString()} moved to _papelera` : null,
+                      c.reduce ? `${c.reduce.toLocaleString()} se sustituyen por su versión más pequeña (ahorra ${formatFileSize(c.saves) || '0 B'})` : null,
+                      c.trash ? `${c.trash.toLocaleString()} se mueven a _papelera` : null,
                     ].filter(Boolean).join(', ')}
                   </li>
                 ))}
               </ul>
               <p className="archive-muted">
-                Done on every disk taking part, also where the folder is already complete. The originals go to
-                _originales_reemplazados; nothing is deleted. The counts below are worked out before this step.
+                Se hace en todos los discos que participan, también donde la carpeta ya está completa. Los originales van a
+                _originales_reemplazados; no se borra nada. Las cifras de abajo están calculadas antes de este paso.
               </p>
             </div>
           )}
@@ -171,40 +171,40 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
             <div className="dialog-progress">
               <div className="review-progress"><span style={{ width: `${progress}%` }} /></div>
               <span className="archive-muted">
-                {status === 'completed' ? 'Done' : status === 'failed' ? 'Failed' : status === 'cancelled' ? 'Cancelled' : `Copying… ${progress}%`}
+                {status === 'completed' ? 'Terminado' : status === 'failed' ? 'Ha fallado' : status === 'cancelled' ? 'Cancelado' : `Copiando… ${progress}%`}
               </span>
             </div>
           )}
           {(error || startError) && <p className="dialog-warn-text">{error || startError}</p>}
           {result?.applied && (result.applied.replaced > 0 || result.applied.trashed > 0) && (
             <div className="dialog-result">
-              Your decisions: {result.applied.replaced.toLocaleString()} replaced by their smaller version,{' '}
-              {result.applied.trashed.toLocaleString()} moved to _papelera
-              {result.applied.error_count > 0 && <span className="dialog-warn-text"> ({result.applied.error_count} failed)</span>}
+              Tus decisiones: {result.applied.replaced.toLocaleString()} sustituidos por su versión más pequeña,{' '}
+              {result.applied.trashed.toLocaleString()} movidos a _papelera
+              {result.applied.error_count > 0 && <span className="dialog-warn-text"> ({result.applied.error_count} han fallado)</span>}
             </div>
           )}
-          {result && <CopyOutcome result={result} again="sync again" />}
+          {result && <CopyOutcome result={result} again="vuelve a sincronizar" />}
         </div>
 
         <div className="dialog-foot">
           {!taskId && disconnected.length > 0 && (
-            <span className="dialog-warn-text">Connect {disconnected.join(' and ')}, or leave it out</span>
+            <span className="dialog-warn-text">Conecta {disconnected.join(' y ')}, o ponlo en «No participa»</span>
           )}
           {!taskId && disconnected.length === 0 && !ready && (
-            <span className="dialog-warn-text">At least two disks, and one that receives</span>
+            <span className="dialog-warn-text">Hacen falta al menos dos discos, y uno que reciba</span>
           )}
           {!taskId && tooBig.length > 0 && (
-            <span className="dialog-warn-text">It does not fit on {tooBig.join(' and ')}</span>
+            <span className="dialog-warn-text">No cabe en {tooBig.join(' ni en ')}</span>
           )}
           {isRunning ? (
             <button type="button" className="btn btn-secondary" onClick={() => catalogAPI.cancelTask(taskId)}>
-              Stop after the current file
+              Parar tras el archivo actual
             </button>
           ) : finished ? (
-            <button type="button" className="btn btn-primary" onClick={close}>Close</button>
+            <button type="button" className="btn btn-primary" onClick={close}>Cerrar</button>
           ) : !plan ? (
             <button type="button" className="btn btn-primary" disabled={!ready || planning} onClick={workOut}>
-              See what each disk lacks
+              Ver qué le falta a cada disco
             </button>
           ) : (
             <button
@@ -213,7 +213,7 @@ function CatalogSyncDialog({ volumes, onClose, onDone }) {
               disabled={(files === 0 && !hasChanges) || disconnected.length > 0 || tooBig.length > 0}
               onClick={start}
             >
-              {hasChanges ? 'Apply your decisions and copy' : 'Copy'} {files.toLocaleString()} files ({formatFileSize(bytes) || '0 B'})
+              {hasChanges ? 'Aplicar tus decisiones y copiar' : 'Copiar'} {files.toLocaleString()} archivos ({formatFileSize(bytes) || '0 B'})
             </button>
           )}
         </div>

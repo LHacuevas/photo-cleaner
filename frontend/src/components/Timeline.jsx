@@ -11,7 +11,7 @@ function parseDate(isoDate) {
 
 function formatDay(isoDate) {
   const date = parseDate(isoDate);
-  return date ? date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'No date';
+  return date ? date.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Sin fecha';
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -21,11 +21,11 @@ const GRANULARITIES = {
   year: { keyLength: 4, label: (iso) => iso.slice(0, 4) },
   month: {
     keyLength: 7,
-    label: (iso) => parseDate(iso).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
+    label: (iso) => parseDate(iso).toLocaleDateString('es-ES', { month: 'short', year: 'numeric' })
   },
   day: {
     keyLength: 10,
-    label: (iso) => parseDate(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+    label: (iso) => parseDate(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
   }
 };
 
@@ -144,20 +144,20 @@ function Timeline({
 
   return (
     <div className="timeline">
-      <div className="timeline-sort" role="group" aria-label="Sort photos">
+      <div className="timeline-sort" role="group" aria-label="Ordenar las fotos">
         <button
           className={sortMode === 'name' ? 'active' : ''}
           onClick={() => onSortChange('name')}
-          title="Sort by file name"
+          title="Ordenar por nombre de archivo"
         >
-          Name
+          Nombre
         </button>
         <button
           className={byDate ? 'active' : ''}
           onClick={() => onSortChange('date')}
-          title="Sort by date taken (photos without a date go last)"
+          title="Ordenar por fecha de captura (las fotos sin fecha van al final)"
         >
-          Date
+          Fecha
         </button>
       </div>
 
@@ -165,7 +165,7 @@ function Timeline({
         className={`timeline-track ${dragging ? 'dragging' : ''}`}
         ref={trackRef}
         role="slider"
-        aria-label="Timeline"
+        aria-label="Barra temporal"
         aria-valuemin={1}
         aria-valuemax={total}
         aria-valuenow={currentIndex + 1}
@@ -182,9 +182,9 @@ function Timeline({
           <div
             className="timeline-undated"
             style={{ left: percent(undatedFrom), width: percent(total - undatedFrom) }}
-            title="Photos without a date"
+            title="Fotos sin fecha"
           >
-            {((total - undatedFrom) / total) * trackWidth > MIN_LABEL_GAP && <span>No date</span>}
+            {((total - undatedFrom) / total) * trackWidth > MIN_LABEL_GAP && <span>Sin fecha</span>}
           </div>
         )}
 

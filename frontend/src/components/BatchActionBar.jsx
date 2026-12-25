@@ -4,7 +4,7 @@ import './BatchActionBar.css';
 // `deleteLabel` / `deleteTitle`: the archive review discards instead of deleting
 function BatchActionBar({
   selectedIds, total, onFavorite, onDelete, onClear, isLoading,
-  deleteLabel = 'Delete', deleteTitle = 'Delete selected photos'
+  deleteLabel = 'Borrar', deleteTitle = 'Borrar las fotos seleccionadas'
 }) {
   if (selectedIds.length === 0) {
     return null;
@@ -14,7 +14,7 @@ function BatchActionBar({
     <div className="batch-action-bar">
       <div className="batch-info">
         <span className="batch-count">
-          {selectedIds.length} of {total} selected
+          {selectedIds.length} de {total} seleccionadas
         </span>
       </div>
 
@@ -23,10 +23,10 @@ function BatchActionBar({
           className="batch-btn batch-btn-favorite"
           onClick={onFavorite}
           disabled={isLoading}
-          title="Add to favorites"
+          title="Añadir a favoritas"
         >
           <Star size={18} />
-          <span>Favorite</span>
+          <span>Favorita</span>
         </button>
 
         <button
@@ -43,17 +43,17 @@ function BatchActionBar({
           className="batch-btn batch-btn-clear"
           onClick={onClear}
           disabled={isLoading}
-          title="Clear selection"
+          title="Quitar la selección"
         >
           <X size={18} />
-          <span>Clear</span>
+          <span>Quitar selección</span>
         </button>
       </div>
 
       {isLoading && (
         <div className="batch-loading">
           <div className="spinner"></div>
-          <span>Processing...</span>
+          <span>Procesando…</span>
         </div>
       )}
     </div>

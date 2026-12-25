@@ -13,6 +13,7 @@ from sqlalchemy.orm import object_session
 from database import Photo
 from utils.file_times import copy_file_times
 from utils.image_processing import ImageProcessor, needs_jpeg_preview
+from utils.live_photo import has_other_still, live_video
 from utils.whatsapp import is_whatsapp
 
 logger = logging.getLogger(__name__)
@@ -83,6 +84,7 @@ def _path_taken_by_other_photo(photo: Photo, path: Path) -> bool:
 def move_photo_variants(photo: Photo, target_deleted: bool):
     """
     Move the original and all its derivatives in or out of cancellate/ (non-destructive delete/restore).
+    The video of a Live Photo goes with it, unless another still of the same Live Photo stays.
 
     Never overwrites another photo: if the original's destination already exists (e.g. a
     new photo with the same name was added after this one was deleted) PhotoFileConflict
@@ -100,7 +102,16 @@ def move_photo_variants(photo: Photo, target_deleted: bool):
     ]
     original_destination = moves[0][1]
     if original_destination.exists() or _path_taken_by_other_photo(photo, original_destination):
-        raise PhotoFileConflict(f"{original_destination} already exists")
+        raise PhotoFileConflict(f"{original_destination} ya existe")
+
+    original = moves[0][0]
+    video = live_video(original)
+    if video is not None and not (target_deleted and has_other_still(original, video)):
+        video_destination = original_destination.with_name(video.name)
+        if video_destination.exists():
+            logger.warning(f"El vídeo de la Live Photo se queda en {video}: {video_destination} ya existe")
+        else:
+            moves.append((video, video_destination))
 
     _ensure_variant_folders(_get_base(photo, target_deleted))
     done = []
@@ -115,7 +126,7 @@ def move_photo_variants(photo: Photo, target_deleted: bool):
             try:
                 _move_file(destination, source)
             except Exception:
-                logger.exception(f"Could not move {destination} back to {source}")
+                logger.exception(f"No se ha podido devolver {destination} a {source}")
         raise
 
     photo.is_deleted = target_deleted

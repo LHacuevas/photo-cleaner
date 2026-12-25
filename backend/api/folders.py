@@ -3,7 +3,7 @@ Folders API - Scan folders, create structure, get folder stats
 """
 
 from fastapi import APIRouter, HTTPException, Depends
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from pathlib import Path
 from typing import List
@@ -17,6 +17,8 @@ from api.similar import clear_pending_groups
 from utils.analysis import enqueue_folder_analysis
 from utils.image_processing import HEIF_EXTENSIONS, RAW_EXTENSIONS
 from utils.photo_files import get_original_path, refresh_photo_file_state
+from utils.project_backup import last_checks
+from utils.project_sizes import project_sizes
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -43,8 +45,26 @@ def _find_images(folder_path: Path, recursive: bool = False) -> List[Path]:
 
     return sorted(
         entry for entry in candidates
-        if entry.is_file() and entry.suffix.lower() in IMAGE_EXTENSIONS
+        if entry.suffix.lower() in IMAGE_EXTENSIONS and entry.is_file()
     )
+
+
+def _find_new_images(db: Session, folder_path: Path, recursive: bool) -> List[Path]:
+    """
+    Images of the folder not registered yet in any project: a photo already indexed through
+    another (parent or child) folder is not registered twice
+    """
+    known_paths = {os.path.normcase(filepath) for (filepath,) in db.query(Photo.filepath)}
+    return [image for image in _find_images(folder_path, recursive)
+            if os.path.normcase(str(image)) not in known_paths]
+
+
+def _includes_subfolders(db: Session, folder: Folder) -> bool:
+    """Whether the project was scanned with its subfolders (some time, or it has photos in them)"""
+    return bool(folder.recursive) or db.query(Photo.id).filter(
+        Photo.folder_id == folder.id,
+        or_(func.instr(Photo.filename, '/') > 0, func.instr(Photo.filename, '\\') > 0)
+    ).first() is not None
 
 
 def _remove_missing_photos(db: Session, folder_id: int) -> int:
@@ -60,7 +80,7 @@ def _remove_missing_photos(db: Session, folder_id: int) -> int:
             continue
         other_location = get_original_path(photo, deleted=not photo.is_deleted)
         if other_location.exists() and os.path.normcase(str(other_location)) not in taken_paths:
-            logger.info(f"Found {photo.filename} in {other_location.parent}, updating its state")
+            logger.info(f"{photo.filename} encontrada en {other_location.parent}: se actualiza su estado")
             taken_paths.discard(os.path.normcase(photo.filepath))
             photo.is_deleted = not photo.is_deleted
             refresh_photo_file_state(photo)
@@ -92,12 +112,12 @@ def _parse_user_path(raw: str) -> Path:
     """
     text = raw.strip().strip('"').strip()
     if not text:
-        raise HTTPException(status_code=400, detail="Enter a folder path")
+        raise HTTPException(status_code=400, detail="Escribe la ruta de una carpeta")
     path = Path(os.path.expandvars(text)).expanduser()
     if not path.is_absolute():
         raise HTTPException(
             status_code=400,
-            detail=f'"{text}" is not a full path. Use "Browse…" or type the whole path, e.g. C:\\Users\\you\\Pictures',
+            detail=f'«{text}» no es una ruta completa. Usa «Examinar…» o escribe la ruta entera, p. ej. C:\\Users\\tu_usuario\\Pictures',
         )
     return path
 
@@ -113,10 +133,10 @@ def _browse_roots() -> List[dict]:
     """Starting points of the folder browser: the usual photo folders, then the drives"""
     home = Path.home()
     candidates = [
-        ("Pictures", home / "Pictures"),
-        ("OneDrive Pictures", Path(os.environ["OneDrive"]) / "Pictures" if os.environ.get("OneDrive") else None),
-        ("Desktop", home / "Desktop"),
-        ("Home", home),
+        ("Imágenes", home / "Pictures"),
+        ("Imágenes de OneDrive", Path(os.environ["OneDrive"]) / "Pictures" if os.environ.get("OneDrive") else None),
+        ("Escritorio", home / "Desktop"),
+        ("Carpeta personal", home),
     ]
     roots = [
         {"name": name, "path": str(path)}
@@ -150,7 +170,7 @@ def browse_folders(path: str | None = None):
 
     folder_path = _parse_user_path(path)
     if not folder_path.is_dir():
-        raise HTTPException(status_code=400, detail="Folder does not exist")
+        raise HTTPException(status_code=400, detail="La carpeta no existe")
 
     folders = []
     image_count = 0
@@ -166,7 +186,7 @@ def browse_folders(path: str | None = None):
                 except OSError:
                     continue  # broken link or entry we cannot stat
     except PermissionError:
-        raise HTTPException(status_code=403, detail="Access to this folder is denied")
+        raise HTTPException(status_code=403, detail="No tienes permiso para abrir esta carpeta")
 
     folders.sort(key=lambda f: f["name"].lower())
     parent = folder_path.parent
@@ -190,13 +210,13 @@ def scan_folder(folder: FolderCreate, db: Session = Depends(get_db)):
 
         # Check if folder exists
         if not folder_path.exists() or not folder_path.is_dir():
-            raise HTTPException(status_code=400, detail="Folder does not exist")
+            raise HTTPException(status_code=400, detail="La carpeta no existe")
         
         # Create subfolders
         for subfolder in WORKING_SUBFOLDERS:
             (folder_path / subfolder).mkdir(exist_ok=True)
         
-        logger.info(f"Created subfolders in {folder_path}")
+        logger.info(f"Subcarpetas creadas en {folder_path}")
         
         # Check if folder already in database (C:\Fotos, c:\fotos\ and C:/Fotos are the same folder)
         existing_folder = next(
@@ -218,16 +238,11 @@ def scan_folder(folder: FolderCreate, db: Session = Depends(get_db)):
         
         removed_photos = _remove_missing_photos(db, folder_obj.id)
         if removed_photos:
-            logger.info(f"Removed {removed_photos} photos no longer on disk from {folder_path}")
+            logger.info(f"Quitadas {removed_photos} fotos que ya no están en el disco de {folder_path}")
 
         # Register new images quickly; metadata and hashes are computed in the background.
         # `filename` is the path relative to the folder, so subfolder photos keep their
         # structure inside thumbs/, web/, cancellate/ and preferite/.
-        # Every registered file, in any folder: a photo already indexed through another
-        # (parent or child) folder is not registered twice
-        known_paths = {
-            os.path.normcase(filepath) for (filepath,) in db.query(Photo.filepath)
-        }
         new_photos = [
             Photo(
                 filename=img_file.relative_to(folder_path).as_posix(),
@@ -235,17 +250,17 @@ def scan_folder(folder: FolderCreate, db: Session = Depends(get_db)):
                 folder_id=folder_obj.id,
                 size=img_file.stat().st_size
             )
-            for img_file in _find_images(folder_path, folder.recursive)
-            if os.path.normcase(str(img_file)) not in known_paths
+            for img_file in _find_new_images(db, folder_path, folder.recursive)
         ]
         db.add_all(new_photos)
         folder_obj.last_scanned = utcnow()
+        folder_obj.recursive = bool(folder_obj.recursive or folder.recursive)
         db.commit()
 
         # Groups proposed before this scan may reference removed photos or miss new ones
         if new_photos or removed_photos:
             clear_pending_groups(db, folder_obj.id)
-        logger.info(f"Registered {len(new_photos)} new photos in {folder_path}")
+        logger.info(f"Registradas {len(new_photos)} fotos nuevas en {folder_path}")
         
         # Update folder stats
         folder_obj.total_photos = db.query(Photo).filter(
@@ -269,7 +284,7 @@ def scan_folder(folder: FolderCreate, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error scanning folder: {e}")
+        logger.error(f"Error al escanear la carpeta: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -280,7 +295,7 @@ def get_folder_stats(folder_id: int, db: Session = Depends(get_db)):
         folder = db.query(Folder).filter(Folder.id == folder_id).first()
         
         if not folder:
-            raise HTTPException(status_code=404, detail="Folder not found")
+            raise HTTPException(status_code=404, detail="No se encuentra la carpeta")
         
         # All counts but `deleted_count` are over the photos still in the folder
         active = Photo.is_deleted == False
@@ -306,8 +321,46 @@ def get_folder_stats(folder_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error getting folder stats: {e}")
+        logger.error(f"Error al leer los datos de la carpeta: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/new-photos/{folder_id}")
+def count_new_photos(folder_id: int, db: Session = Depends(get_db)):
+    """How many photos scanning the project again would add. `available` is false if it is not on the PC now."""
+    folder = db.get(Folder, folder_id)
+    if folder is None:
+        raise HTTPException(status_code=404, detail="No se encuentra la carpeta")
+    root = Path(folder.path)
+    if not root.is_dir():
+        return {"available": False, "new_photos": 0}
+    return {"available": True, "new_photos": len(_find_new_images(db, root, _includes_subfolders(db, folder)))}
+
+
+@router.post("/rescan/{folder_id}")
+def rescan_folder(folder_id: int, db: Session = Depends(get_db)):
+    """Scan a project again, with its subfolders if it was scanned with them. Same answer as /scan."""
+    folder = db.get(Folder, folder_id)
+    if folder is None:
+        raise HTTPException(status_code=404, detail="No se encuentra la carpeta")
+    return scan_folder(FolderCreate(path=folder.path, recursive=_includes_subfolders(db, folder)), db)
+
+
+@router.get("/sizes/{folder_id}")
+def get_folder_sizes(folder_id: int, db: Session = Depends(get_db)):
+    """
+    What the project takes on the PC by kind of file: originals, videos, web versions... Apart from
+    /list because it goes through the whole folder. `available` is false if it is not on the PC now.
+    """
+    folder = db.get(Folder, folder_id)
+    if folder is None:
+        raise HTTPException(status_code=404, detail="No se encuentra la carpeta")
+    root = Path(folder.path)
+    if not root.is_dir():
+        return {"available": False, "sizes": None, "total": None}
+    others = frozenset(os.path.normcase(path) for (path,) in db.query(Folder.path).filter(Folder.id != folder_id))
+    sizes = project_sizes(root, others)
+    return {"available": True, "sizes": sizes, "total": sum(kind["bytes"] for kind in sizes.values())}
 
 
 @router.get("/list")
@@ -315,6 +368,7 @@ def list_folders(db: Session = Depends(get_db)):
     """List all folders in database"""
     try:
         folders = db.query(Folder).all()
+        backups = last_checks(db)
         
         result = []
         for folder in folders:
@@ -326,7 +380,8 @@ def list_folders(db: Session = Depends(get_db)):
                 "favorites_count": _count_photos(db, folder.id, Photo.is_deleted == False, Photo.is_favorite == True),
                 "deleted_count": _count_photos(db, folder.id, Photo.is_deleted == True),
                 "created_at": folder.created_at.isoformat() if folder.created_at else None,
-                "last_scanned": folder.last_scanned.isoformat() if folder.last_scanned else None
+                "last_scanned": folder.last_scanned.isoformat() if folder.last_scanned else None,
+                "backup": backups.get(folder.id)  # None: never compared with the backup disks
             })
         
         return result
@@ -334,5 +389,5 @@ def list_folders(db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error listing folders: {e}")
+        logger.error(f"Error al listar las carpetas: {e}")
         raise HTTPException(status_code=500, detail=str(e))

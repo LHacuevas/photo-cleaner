@@ -15,9 +15,9 @@ import './Archive.css';
 const CONNECTED_POLL_MS = 15000;
 
 const SORTS = {
-  size: { label: 'Space', compare: (a, b) => b.bytes - a.bytes },
-  name: { label: 'Name', compare: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) },
-  average: { label: 'Avg / photo', compare: (a, b) => averagePhoto(a) - averagePhoto(b) },
+  size: { label: 'Espacio', compare: (a, b) => b.bytes - a.bytes },
+  name: { label: 'Nombre', compare: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) },
+  average: { label: 'Media / foto', compare: (a, b) => averagePhoto(a) - averagePhoto(b) },
 };
 
 function size(bytes) {
@@ -29,27 +29,27 @@ function averagePhoto(node) {
 }
 
 function utcDate(value) {
-  return value ? new Date(`${value}Z`).toLocaleString() : 'never';
+  return value ? new Date(`${value}Z`).toLocaleString('es-ES') : 'nunca';
 }
 
 // copies[n] = photos and videos readable on n backup disks
 function copySlot(n, disks) {
   if (n === disks) {
-    return { label: disks === 2 ? 'on both disks' : `on all ${disks} disks`, tone: 'good' };
+    return { label: disks === 2 ? 'en los dos discos' : `en los ${disks} discos`, tone: 'good' };
   }
   if (n === 0) {
-    return { label: 'on no backup disk', tone: 'none' };
+    return { label: 'en ningún disco de backup', tone: 'none' };
   }
   if (n === 1) {
-    return { label: 'on 1 disk only', tone: 'critical' };
+    return { label: 'en 1 solo disco', tone: 'critical' };
   }
-  return { label: `on ${n} of ${disks} disks`, tone: 'warning' };
+  return { label: `en ${n} de ${disks} discos`, tone: 'warning' };
 }
 
 function copiesTitle(copies, disks) {
   const total = copies.reduce((a, b) => a + b, 0);
   if (!total) {
-    return 'No photos or videos';
+    return 'Sin fotos ni vídeos';
   }
   return copies
     .map((count, n) => ({ count, n }))
@@ -85,16 +85,16 @@ function ReviewControl({ node, busy, onReview }) {
   if (node.review === 'none') {
     // Nothing of its own to check: its state is that of its subfolders
     return node.reviewed ? (
-      <CheckCircle2 size={18} className="review-icon reviewed" aria-label="Reviewed (all subfolders)" />
+      <CheckCircle2 size={18} className="review-icon reviewed" aria-label="Revisada (con todas sus subcarpetas)" />
     ) : (
-      <CircleDashed size={18} className="review-icon pending" aria-label="Subfolders pending" />
+      <CircleDashed size={18} className="review-icon pending" aria-label="Quedan subcarpetas por revisar" />
     );
   }
   const titles = {
-    pending: 'Mark this folder\'s own files as reviewed',
-    ok: `Reviewed on ${utcDate(node.reviewed_at)}. Click to unmark.`,
-    changed: `Changed since it was reviewed on ${utcDate(node.reviewed_at)}: files were added, removed or `
-      + 'replaced. Click to review it again.',
+    pending: 'Marcar como revisados los archivos propios de esta carpeta',
+    ok: `Revisada el ${utcDate(node.reviewed_at)}. Haz clic para quitar la marca.`,
+    changed: `Ha cambiado desde que se revisó el ${utcDate(node.reviewed_at)}: se han añadido, quitado o `
+      + 'sustituido archivos. Haz clic para darla otra vez por revisada.',
   };
   const Icon = node.review === 'ok' ? CheckSquare : node.review === 'changed' ? AlertTriangle : Square;
   return (
@@ -135,13 +135,13 @@ function FavoritesCell({ node, onOpen }) {
       type="button"
       className="archive-favorites"
       onClick={onOpen}
-      title={`${node.favorites.toLocaleString()} favorites · ${node.fav_reviewed.toLocaleString()} of `
-        + `${total.toLocaleString()} photos and videos looked at in search of favorites. Click to see the photos.`}
+      title={`${node.favorites.toLocaleString()} favoritas · ${node.fav_reviewed.toLocaleString()} de `
+        + `${total.toLocaleString()} fotos y vídeos mirados en busca de favoritas. Haz clic para ver las fotos.`}
     >
       <Star size={13} className="favorite-inline" fill={node.favorites ? 'currentColor' : 'none'} />
       <span className="num">{node.favorites.toLocaleString()}</span>
       {share >= 1 ? (
-        <CheckCircle2 size={14} className="reviewed-label" aria-label="looked at" />
+        <CheckCircle2 size={14} className="reviewed-label" aria-label="mirada" />
       ) : (
         <span className="fav-track"><span className="fav-fill" style={{ width: `${share * 100}%` }} /></span>
       )}
@@ -179,7 +179,7 @@ function Archive() {
   const loadVolumes = useCallback((refresh = false, quiet = false) => (
     catalogAPI.volumes(refresh)
       .then((response) => setVolumes(response.data))
-      .catch((error) => !quiet && toast.error(apiErrorMessage(error, 'Cannot load the catalogued disks')))
+      .catch((error) => !quiet && toast.error(apiErrorMessage(error, 'No se pueden cargar los discos catalogados')))
   ), [toast]);
 
   useEffect(() => {
@@ -198,7 +198,7 @@ function Archive() {
       const response = await catalogAPI.folders(volume);
       setTree(response.data);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot load the folders of this disk'));
+      toast.error(apiErrorMessage(error, 'No se pueden cargar las carpetas de este disco'));
     }
   }, [toast]);
 
@@ -271,12 +271,12 @@ function Archive() {
     try {
       const next = (await catalogAPI.nextPendingFolder(selected)).data.path;
       if (next === null) {
-        toast.success(`Every folder of ${selected} has been looked at in search of favorites`);
+        toast.success(`Ya has mirado todas las carpetas de ${selected} en busca de favoritas`);
         return;
       }
       navigate(`/archive/review?${new URLSearchParams({ volume: selected, path: next }).toString()}`);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot find the next folder'));
+      toast.error(apiErrorMessage(error, 'No se encuentra la carpeta siguiente'));
     }
   };
 
@@ -296,12 +296,12 @@ function Archive() {
 
   const review = async (node, reviewed, recursive) => {
     if (!reviewed && recursive && node.folders_reviewed > 1
-      && !window.confirm(`Clear the review of the ${node.folders_reviewed} folders inside «${node.name}»?`)) {
+      && !window.confirm(`¿Quitar la marca de revisada a las ${node.folders_reviewed} carpetas que hay dentro de «${node.name}»?`)) {
       return;
     }
     const pending = node.folders_to_review - node.folders_reviewed;
     if (reviewed && recursive && pending > 1
-      && !window.confirm(`Mark the ${pending} folders not yet reviewed inside «${node.name}» as reviewed?`)) {
+      && !window.confirm(`¿Marcar como revisadas las ${pending} carpetas sin revisar que hay dentro de «${node.name}»?`)) {
       return;
     }
     setBusyPath(node.path);
@@ -309,7 +309,7 @@ function Archive() {
       await catalogAPI.review(tree.volume, node.path, reviewed, recursive);
       await loadTree(tree.volume);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot save the review'));
+      toast.error(apiErrorMessage(error, 'No se puede guardar la revisión'));
     } finally {
       setBusyPath(null);
     }
@@ -324,7 +324,7 @@ function Archive() {
           <button type="button" className="btn btn-secondary archive-back" onClick={() => navigate('/')}>
             <ArrowLeft size={18} />
           </button>
-          <h1>Archive catalog</h1>
+          <h1>Catálogo del archivo</h1>
         </div>
         <div className="archive-title">
           <button
@@ -332,66 +332,66 @@ function Archive() {
             className="btn btn-secondary"
             onClick={() => navigate(`/archive/compare${selected ? `?a=${encodeURIComponent(selected)}` : ''}`)}
             disabled={volumes.length < 2}
-            title="What one disk has that the other lacks, folder by folder"
+            title="Lo que tiene un disco y le falta al otro, carpeta a carpeta"
           >
             <ArrowLeftRight size={18} />
-            Compare disks
+            Comparar discos
           </button>
           <button
             type="button"
             className="btn btn-secondary"
             onClick={() => setSyncing(true)}
             disabled={volumes.length < 2}
-            title="Give every backup disk what it lacks of the others"
+            title="Dar a cada disco de backup lo que le falta de los demás"
           >
             <Copy size={18} />
-            Sync disks
+            Sincronizar discos
           </button>
           <button
             type="button"
             className="btn btn-secondary"
             onClick={lookForFavorites}
             disabled={!selected}
-            title="Open the next folder of this disk whose photos you have not yet looked at in search of favorites"
+            title="Abrir la siguiente carpeta de este disco con fotos que aún no has mirado en busca de favoritas"
           >
             <Star size={18} />
-            Look for favorites
+            Buscar favoritas
           </button>
           <button
             type="button"
             className="btn btn-secondary"
             onClick={() => navigate(`/archive/videos${selected ? `?volume=${encodeURIComponent(selected)}` : ''}`)}
-            title="Make heavy videos smaller (H.265), choosing video by video, and put them on every disk"
+            title="Hacer más pequeños los vídeos pesados (H.265), eligiendo vídeo a vídeo, y ponerlos en todos los discos"
           >
             <Film size={18} />
-            Reduce videos
+            Reducir vídeos
           </button>
           <button
             type="button"
             className="btn btn-secondary"
             onClick={() => navigate('/archive/favorites')}
-            title="Find favorites by date, place, camera or folder, and copy them to a folder of the PC for an album"
+            title="Buscar favoritas por fecha, lugar, cámara o carpeta, y copiarlas a una carpeta del PC para un álbum"
           >
             <BookImage size={18} />
-            Album
+            Álbum
           </button>
           <button
             type="button"
             className="btn btn-secondary"
             onClick={() => navigate(`/archive/cleanup${selected ? `?volume=${encodeURIComponent(selected)}` : ''}`)}
-            title="Identical copies inside a disk, and emptying the trash of each disk"
+            title="Copias idénticas dentro de un disco, y vaciar la papelera de cada disco"
           >
             <Eraser size={18} />
-            Free space
+            Liberar espacio
           </button>
           <button
             type="button"
             className="btn btn-secondary"
             onClick={() => navigate(`/archive/rescue${selected ? `?volume=${encodeURIComponent(selected)}` : ''}`)}
-            title="Save what is left of damaged photos that have no good copy"
+            title="Salvar lo que queda de las fotos dañadas que no tienen una copia buena"
           >
             <LifeBuoy size={18} />
-            Rescue
+            Rescatar
           </button>
           <button
             type="button"
@@ -403,10 +403,10 @@ function Archive() {
               }
             }}
             disabled={!selected}
-            title="Reload: after scanning a disk with catalog.py, or to check which disks are connected"
+            title="Recargar: después de escanear un disco con catalog.py, o para comprobar qué discos están conectados"
           >
             <RefreshCw size={18} />
-            Reload
+            Recargar
           </button>
         </div>
       </div>
@@ -417,8 +417,8 @@ function Archive() {
         {!loading && volumes.length === 0 && (
           <div className="card archive-empty">
             <HardDrive size={48} opacity={0.4} />
-            <h3>No disks catalogued yet</h3>
-            <p>Catalogue a disk from the backend folder: <code>python catalog.py escanear E:\ --nombre &quot;WD 4TB&quot;</code></p>
+            <h3>Todavía no hay discos catalogados</h3>
+            <p>Cataloga un disco desde la carpeta backend: <code>python catalog.py escanear E:\ --nombre &quot;WD 4TB&quot;</code></p>
           </div>
         )}
 
@@ -436,16 +436,16 @@ function Archive() {
                 <HardDrive size={18} />
                 <span className="archive-disk-name">{volume.name}</span>
                 <span className="archive-disk-meta">
-                  {size(volume.bytes)} · {volume.files.toLocaleString()} files · {volume.role}
+                  {size(volume.bytes)} · {volume.files.toLocaleString()} archivos · {volume.role}
                 </span>
                 <span
                   className={`archive-disk-status${volume.connected ? ' online' : ''}`}
                   title={volume.connected
-                    ? 'Connected now: full-size photos can be opened from it'
-                    : 'Not connected: thumbnails and the catalog still work'}
+                    ? 'Conectado ahora: se pueden abrir sus fotos a tamaño completo'
+                    : 'Sin conectar: las miniaturas y el catálogo siguen funcionando'}
                 >
                   <span className="status-dot" aria-hidden="true" />
-                  {volume.connected ? `Connected · ${volume.root}` : 'Not connected'}
+                  {volume.connected ? `Conectado · ${volume.root}` : 'Sin conectar'}
                 </span>
               </button>
             ))}
@@ -458,45 +458,45 @@ function Archive() {
           <>
             <div className="archive-summary">
               <SummaryTile
-                label="Space"
+                label="Espacio"
                 value={size(root.bytes)}
-                detail={`${root.files.toLocaleString()} files · scanned ${utcDate(tree.last_scanned)}`}
+                detail={`${root.files.toLocaleString()} archivos · escaneado: ${utcDate(tree.last_scanned)}`}
               />
               <SummaryTile
-                label="Photos"
+                label="Fotos"
                 value={root.photos.toLocaleString()}
-                detail={`${size(root.photo_bytes)} · ${root.videos.toLocaleString()} videos (${size(root.video_bytes)})`}
+                detail={`${size(root.photo_bytes)} · ${root.videos.toLocaleString()} vídeos (${size(root.video_bytes)})`}
               />
               <SummaryTile
-                label="Average per photo"
+                label="Media por foto"
                 value={root.photos ? size(root.photo_bytes / root.photos) : '—'}
-                detail="whole disk"
+                detail="todo el disco"
               />
               <SummaryTile
-                label="Reviewed"
-                value={`${root.folders_reviewed} / ${root.folders_to_review} folders`}
-                detail={`${root.bytes ? Math.round((100 * root.reviewed_bytes) / root.bytes) : 0}% of the space`
-                  + (root.reviewed ? ' · all done' : '')}
+                label="Revisado"
+                value={`${root.folders_reviewed} / ${root.folders_to_review} carpetas`}
+                detail={`${root.bytes ? Math.round((100 * root.reviewed_bytes) / root.bytes) : 0}% del espacio`
+                  + (root.reviewed ? ' · todo hecho' : '')}
               >
                 <div className="review-progress">
                   <span style={{ width: `${root.bytes ? (100 * root.reviewed_bytes) / root.bytes : 0}%` }} />
                 </div>
               </SummaryTile>
               <SummaryTile
-                label={`Copies on the ${disks} backup disk${disks === 1 ? '' : 's'}`}
+                label={`Copias en ${disks === 1 ? 'el disco' : `los ${disks} discos`} de backup`}
                 value={root.copies[disks] && root.copies.reduce((a, b) => a + b, 0)
-                  ? `${Math.round((100 * root.copies[disks]) / root.copies.reduce((a, b) => a + b, 0))}% on all`
+                  ? `${Math.round((100 * root.copies[disks]) / root.copies.reduce((a, b) => a + b, 0))}% en todos`
                   : '—'}
                 detail={tree.backups.join(', ')}
               >
                 <CopiesBar copies={root.copies} disks={disks} large />
               </SummaryTile>
               <SummaryTile
-                label="Favorites"
+                label="Favoritas"
                 value={root.favorites.toLocaleString()}
                 detail={media(root)
-                  ? `${Math.round((100 * root.fav_reviewed) / media(root))}% of the photos and videos looked at`
-                  : 'no photos'}
+                  ? `${Math.round((100 * root.fav_reviewed) / media(root))}% de las fotos y vídeos mirados`
+                  : 'sin fotos'}
               >
                 <div className="review-progress">
                   <span style={{ width: `${media(root) ? (100 * root.fav_reviewed) / media(root) : 0}%` }} />
@@ -508,15 +508,15 @@ function Archive() {
               <div className="archive-warning">
                 <AlertTriangle size={18} />
                 <span>
-                  {root.problems > 0 && `${root.problems.toLocaleString()} files are unreadable, empty or damaged. `}
-                  {root.gone > 0 && `${root.gone.toLocaleString()} catalogued files are no longer on the disk. `}
-                  See <code>python catalog.py cobertura</code> for the list.
+                  {root.problems > 0 && `${root.problems.toLocaleString()} archivos están ilegibles, vacíos o dañados. `}
+                  {root.gone > 0 && `${root.gone.toLocaleString()} archivos catalogados ya no están en el disco. `}
+                  La lista está en <code>python catalog.py cobertura</code>.
                 </span>
               </div>
             )}
 
             <div className="archive-toolbar">
-              <div className="archive-legend" aria-label="Copies legend">
+              <div className="archive-legend" aria-label="Leyenda de las copias">
                 {Array.from({ length: disks + 1 }, (_, n) => disks - n)
                   .filter((n) => n > 0 || root.copies[0] > 0)
                   .map((n) => {
@@ -532,17 +532,17 @@ function Archive() {
               <div className="archive-controls">
                 <label className="archive-check">
                   <input type="checkbox" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} />
-                  Only not reviewed
+                  Solo sin revisar
                 </label>
-                <label className="archive-check" title="Only the folders with photos not yet looked at in search of favorites">
+                <label className="archive-check" title="Solo las carpetas con fotos que aún no has mirado en busca de favoritas">
                   <input
                     type="checkbox"
                     checked={onlyFavoritesPending}
                     onChange={(e) => setOnlyFavoritesPending(e.target.checked)}
                   />
-                  Favorites pending
+                  Favoritas pendientes
                 </label>
-                <span className="archive-muted">Sort:</span>
+                <span className="archive-muted">Orden:</span>
                 {Object.entries(SORTS).map(([key, { label }]) => (
                   <button
                     key={key}
@@ -553,22 +553,22 @@ function Archive() {
                     {label}
                   </button>
                 ))}
-                <button type="button" className="archive-chip" onClick={expandAll}>Expand all</button>
+                <button type="button" className="archive-chip" onClick={expandAll}>Desplegar todo</button>
                 <button type="button" className="archive-chip" onClick={() => setExpanded(new Set(['']))}>
-                  Collapse
+                  Plegar
                 </button>
               </div>
             </div>
 
-            <div className="archive-table" role="treegrid" aria-label={`Folders of ${tree.volume}`}>
+            <div className="archive-table" role="treegrid" aria-label={`Carpetas de ${tree.volume}`}>
               <div className="archive-row archive-head" role="row">
-                <span role="columnheader">Folder</span>
-                <span role="columnheader">Space (share of the parent folder)</span>
-                <span role="columnheader" className="num">Photos</span>
-                <span role="columnheader" className="num">Avg / photo</span>
-                <span role="columnheader">Copies</span>
-                <span role="columnheader">Reviewed</span>
-                <span role="columnheader" title="Favorites, and how much has been looked at in search of them">Favorites</span>
+                <span role="columnheader">Carpeta</span>
+                <span role="columnheader">Espacio (parte de la carpeta madre)</span>
+                <span role="columnheader" className="num">Fotos</span>
+                <span role="columnheader" className="num">Media / foto</span>
+                <span role="columnheader">Copias</span>
+                <span role="columnheader">Revisado</span>
+                <span role="columnheader" title="Favoritas, y cuánto has mirado ya buscándolas">Favoritas</span>
                 <span role="columnheader" />
               </div>
               {rows.map(({ node, depth }) => {
@@ -589,7 +589,7 @@ function Archive() {
                           type="button"
                           className="archive-expand"
                           onClick={() => toggle(node.path)}
-                          aria-label={expanded.has(node.path) ? 'Collapse' : 'Expand'}
+                          aria-label={expanded.has(node.path) ? 'Plegar' : 'Desplegar'}
                         >
                           {expanded.has(node.path) ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                         </button>
@@ -601,23 +601,23 @@ function Archive() {
                       {(node.problems > 0 || node.gone > 0) && (
                         <span
                           className="archive-problem"
-                          title={`${node.problems} unreadable, empty or damaged · ${node.gone} no longer on the disk`}
+                          title={`${node.problems} ilegibles, vacíos o dañados · ${node.gone} ya no están en el disco`}
                         >
-                          <AlertTriangle size={14} aria-label={`${node.problems} with problems, ${node.gone} gone`} />
+                          <AlertTriangle size={14} aria-label={`${node.problems} con problemas, ${node.gone} desaparecidos`} />
                         </span>
                       )}
                     </span>
                     <span
                       className="archive-space"
-                      title={`${size(node.bytes)} · ${Math.round(share * 100)}% of ${parent ? parent.name : 'the disk'}`
-                        + (node.own_files ? `\nIts own files: ${node.own_files} (${size(node.own_bytes)})` : '')}
+                      title={`${size(node.bytes)} · ${Math.round(share * 100)}% de ${parent ? parent.name : 'todo el disco'}`
+                        + (node.own_files ? `\nSus propios archivos: ${node.own_files} (${size(node.own_bytes)})` : '')}
                     >
                       <span className="space-track">
                         <span className="space-fill" style={{ width: `${Math.max(share * 100, node.bytes ? 0.5 : 0)}%` }} />
                       </span>
                       <span className="space-value">{size(node.bytes)}</span>
                     </span>
-                    <span className="num" title={`${node.videos} videos (${size(node.video_bytes)})`}>
+                    <span className="num" title={`${node.videos} vídeos (${size(node.video_bytes)})`}>
                       {node.photos.toLocaleString()}
                     </span>
                     <span className="num">{node.photos ? size(node.photo_bytes / node.photos) : '—'}</span>
@@ -627,12 +627,12 @@ function Archive() {
                         <span className="archive-muted">—</span>
                       ) : node.reviewed ? (
                         <span className="reviewed-label">
-                          <CheckCircle2 size={14} /> done
+                          <CheckCircle2 size={14} /> hecho
                         </span>
                       ) : (
-                        <span title={`${Math.round((100 * node.reviewed_bytes) / (node.bytes || 1))}% of the space`}>
+                        <span title={`${Math.round((100 * node.reviewed_bytes) / (node.bytes || 1))}% del espacio`}>
                           {node.folders_reviewed}/{node.folders_to_review}
-                          {node.review === 'changed' && <span className="changed-label"> · changed</span>}
+                          {node.review === 'changed' && <span className="changed-label"> · ha cambiado</span>}
                         </span>
                       )}
                     </span>
@@ -650,11 +650,11 @@ function Archive() {
                           disabled={busy}
                           onClick={() => review(node, !node.reviewed, true)}
                           title={node.reviewed
-                            ? 'Clear the review of this folder and everything inside it'
-                            : 'Mark this folder and everything inside it as reviewed'}
+                            ? 'Quitar la marca de revisada a esta carpeta y a todo lo que hay dentro'
+                            : 'Marcar como revisada esta carpeta y todo lo que hay dentro'}
                         >
                           <CheckCheck size={14} />
-                          {node.reviewed ? 'Unmark all' : 'Mark all'}
+                          {node.reviewed ? 'Desmarcar todo' : 'Marcar todo'}
                         </button>
                       )}
                     </span>

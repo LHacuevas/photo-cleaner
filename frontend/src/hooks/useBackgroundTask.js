@@ -67,8 +67,8 @@ function useBackgroundTask(taskId = null, pollInterval = 1000) {
         if (interval) clearInterval(interval);
         if (mounted) {
           setStatus(null);
-          setError(notFound ? 'Task not found (backend restarted?)' : err.message);
-          console.error('Error checking task status:', err);
+          setError(notFound ? 'No se encuentra la tarea (¿se ha reiniciado el backend?)' : err.message);
+          console.error('Error al consultar el estado de la tarea:', err);
         }
       }
     };

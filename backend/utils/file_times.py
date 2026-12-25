@@ -57,7 +57,7 @@ def apply_file_times(path: Path, times: os.stat_result):
         if os.name == "nt" and birthtime_ns:
             _set_windows_creation_time(Path(path), birthtime_ns)
     except Exception as e:
-        logger.warning(f"Could not keep file dates on {path}: {e}")
+        logger.warning(f"No se han podido conservar las fechas de {path}: {e}")
 
 
 def copy_file_times(source: Path, target: Path):

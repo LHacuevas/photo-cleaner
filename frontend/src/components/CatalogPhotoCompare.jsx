@@ -38,20 +38,20 @@ function Side({ title, volume, connected, path, sha256, size, emptyText }) {
         ) : (
           <span className="archive-muted">
             <ImageOff size={40} /><br />
-            {video ? 'No thumbnail of this video (connect its disk to make it)' : 'No picture (the file is damaged)'}
+            {video ? 'Este vídeo no tiene miniatura (conecta su disco para hacerla)' : 'Sin imagen (el archivo está dañado)'}
           </span>
         )}
       </div>
       <div className="photo-side-meta">
         <div className="photo-path-row">
           <div className="photo-path" title={path}>{path}</div>
-          <OpenInExplorer volume={volume} path={path} connected={connected} label="Show in folder" />
+          <OpenInExplorer volume={volume} path={path} connected={connected} label="Mostrar en la carpeta" />
         </div>
         <div className="archive-muted">
           {size != null ? formatFileSize(size) : ''}
           {useThumb && (connected
-            ? ` · thumbnail (the browser cannot ${video ? 'play' : 'show'} this format)`
-            : ` · thumbnail: connect «${volume}» to see it full size`)}
+            ? ` · miniatura (el navegador no puede ${video ? 'reproducir' : 'mostrar'} este formato)`
+            : ` · miniatura: conecta «${volume}» para verla a tamaño completo`)}
         </div>
       </div>
     </div>
@@ -59,12 +59,12 @@ function Side({ title, volume, connected, path, sha256, size, emptyText }) {
 }
 
 const SITUATION_TEXT = {
-  both: 'Same content on both disks',
-  only: 'Only on this disk',
-  empty: 'Empty file (0 bytes)',
-  damaged: 'The photo does not open',
-  unreadable: 'The file cannot be read',
-  gone: 'Gone since the last scan',
+  both: 'El mismo contenido en los dos discos',
+  only: 'Solo en este disco',
+  empty: 'Archivo vacío (0 bytes)',
+  damaged: 'La foto no se abre',
+  unreadable: 'El archivo no se puede leer',
+  gone: 'Desaparecido desde el último escaneo',
 };
 
 function CatalogPhotoCompare({ files, index, nameA, nameB, connected, onIndex, onClose }) {
@@ -94,8 +94,8 @@ function CatalogPhotoCompare({ files, index, nameA, nameB, connected, onIndex, o
         <div className="photo-compare-head">
           <div>
             <strong>{SITUATION_TEXT[file.situation]}</strong>
-            {otherIsVersion && <span> · {nameB} has another version of this photo</span>}
-            {file.duplicate && <span className="archive-muted"> · repeated on {nameA}</span>}
+            {otherIsVersion && <span> · {nameB} tiene otra versión de esta foto</span>}
+            {file.duplicate && <span className="archive-muted"> · repetida en {nameA}</span>}
             {file.note && <div className="archive-muted photo-note">{file.note}</div>}
           </div>
           <div className="photo-compare-nav">
@@ -111,13 +111,13 @@ function CatalogPhotoCompare({ files, index, nameA, nameB, connected, onIndex, o
             >
               <ChevronRight size={16} />
             </button>
-            <button type="button" className="archive-chip" onClick={onClose} aria-label="Close"><X size={16} /></button>
+            <button type="button" className="archive-chip" onClick={onClose} aria-label="Cerrar"><X size={16} /></button>
           </div>
         </div>
         <div className="photo-compare-sides">
           <Side
             key={`a:${file.rel_path}`}
-            title={`On ${nameA}`}
+            title={`En ${nameA}`}
             volume={nameA}
             connected={connected[nameA]}
             path={file.rel_path}
@@ -126,13 +126,13 @@ function CatalogPhotoCompare({ files, index, nameA, nameB, connected, onIndex, o
           />
           <Side
             key={`b:${file.rel_path}`}
-            title={otherIsVersion ? `On ${nameB} (another version)` : `On ${nameB}`}
+            title={otherIsVersion ? `En ${nameB} (otra versión)` : `En ${nameB}`}
             volume={nameB}
             connected={connected[nameB]}
             path={file.other_path}
             sha256={file.other_sha256}
             size={file.other_size}
-            emptyText={`Not on ${nameB}`}
+            emptyText={`No está en ${nameB}`}
           />
         </div>
       </div>

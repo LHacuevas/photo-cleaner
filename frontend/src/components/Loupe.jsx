@@ -56,7 +56,7 @@ export function LoupeButton({ loupe }) {
     <button
       className={`btn btn-secondary loupe-btn ${loupe.zoom ? 'active' : ''}`}
       onClick={loupe.toggle}
-      title="Loupe: magnify the spot under the pointer (L). Wheel or +/- to zoom"
+      title="Lupa: ampliar el punto bajo el cursor (L). Rueda o +/- para el aumento"
     >
       <ZoomIn size={20} />
       {loupe.zoom && `${loupe.zoom}×`}

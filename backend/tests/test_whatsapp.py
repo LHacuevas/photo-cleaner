@@ -56,7 +56,7 @@ def test_no_web_version_for_compressed_photos(client, mixed, monkeypatch):
     assert (result["total"], result["success"]) == (1, 1)
     again = client.post(f"/api/photos/generate-web-async/{folder_id}").json()
     assert again["status"] == "already_exists"
-    assert "2 WhatsApp photos do not need one" in again["message"]
+    assert "2 fotos de WhatsApp no la necesitan" in again["message"]
 
 
 def test_thumbnails_are_still_made_for_whatsapp_photos(client, mixed, monkeypatch):

@@ -31,7 +31,7 @@ function CatalogRenameDialog({ a, b, path, name, partner, volumes, onClose, onDo
       onDone();
       onClose();
     } catch (err) {
-      setError(apiErrorMessage(err, 'Cannot rename the folder'));
+      setError(apiErrorMessage(err, 'No se puede cambiar el nombre de la carpeta'));
       setBusy(false);
     }
   };
@@ -40,28 +40,28 @@ function CatalogRenameDialog({ a, b, path, name, partner, volumes, onClose, onDo
     <div className="dialog-backdrop" onClick={busy ? undefined : onClose} role="dialog" aria-modal="true">
       <div className="dialog dialog-small" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-head">
-          <h3>Same folder, different names</h3>
-          <button type="button" className="archive-chip" onClick={onClose} aria-label="Close"><X size={16} /></button>
+          <h3>La misma carpeta con nombres distintos</h3>
+          <button type="button" className="archive-chip" onClick={onClose} aria-label="Cerrar"><X size={16} /></button>
         </div>
         <div className="dialog-body">
           <p className="archive-muted">
-            Only the name changes: the folder stays where it is, and the catalog follows its files without reading
-            them again. The disk must be connected.
+            Solo cambia el nombre: la carpeta se queda donde está y el catálogo sigue a sus archivos sin volver a
+            leerlos. El disco tiene que estar conectado.
           </p>
           {options.map((o) => (
             <label key={o.key} className="dialog-option">
               <input type="radio" name="rename" checked={choice === o.key} onChange={() => choose(o.key)} />
               <span>
-                On <strong>{o.volume}</strong>: «{o.from}» → «{o.to}»
+                En <strong>{o.volume}</strong>: «{o.from}» → «{o.to}»
                 <div className="archive-muted">{o.path}</div>
                 {connected[o.volume]
-                  ? <span className="dialog-ok"><CheckCircle2 size={14} /> connected</span>
-                  : <span className="dialog-warn"><AlertTriangle size={14} /> not connected</span>}
+                  ? <span className="dialog-ok"><CheckCircle2 size={14} /> conectado</span>
+                  : <span className="dialog-warn"><AlertTriangle size={14} /> sin conectar</span>}
               </span>
             </label>
           ))}
           <label className="dialog-field">
-            <span className="archive-muted">New name</span>
+            <span className="archive-muted">Nombre nuevo</span>
             <input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} />
           </label>
           {error && <p className="dialog-warn-text">{error}</p>}
@@ -73,7 +73,7 @@ function CatalogRenameDialog({ a, b, path, name, partner, volumes, onClose, onDo
             disabled={busy || !connected[option.volume] || !newName.trim() || newName.trim() === option.from}
             onClick={rename}
           >
-            Rename on {option.volume}
+            Renombrar en {option.volume}
           </button>
         </div>
       </div>

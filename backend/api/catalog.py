@@ -5,18 +5,19 @@ many backup disks the photos are, the user's review marks and the history of cat
 Read-only for the disks: the only thing written is the review mark, in the catalog.
 """
 
+import logging
 import re
 from dataclasses import asdict
 from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database import VideoReduction, Volume, get_db
-from utils import catalog_album, catalog_cleanup, photo_reduce, photo_rescue, video_reduce
+from utils import catalog_album, catalog_cleanup, photo_reduce, photo_rescue, project_backup, video_reduce
 from utils.catalog import (BOTH, CatalogError, check_kind, connected_roots, ensure_video_thumbnail, folder_comparison,
                            folder_tree, normalize_folder, open_in_explorer, original_path, set_folder_review, thumb_path, volume_statuses)
 
@@ -26,7 +27,12 @@ from utils.catalog_favorites import (FOLDER_FILES_LIMIT, folder_files, next_pend
 from utils.catalog_runs import recent_runs
 from utils.catalog_sync import (check_sync, copy_folder, free_space, plan_copy, plan_repair, plan_sync, rename_folder,
                                 repair_folder, sync_disks, validate_pair)
+from utils.image_processing import ImageProcessor, needs_jpeg_preview
 from utils.task_queue import task_queue
+
+logger = logging.getLogger(__name__)
+
+FULL_SIZE = 8192   # long side, in px: more than any phone photo has
 
 router = APIRouter()
 
@@ -55,11 +61,11 @@ def get_thumb(sha256: str, db: Session = Depends(get_db, scope="function")):
     disconnected. A video catalogued before videos had one gets it now, if a disk with it is connected.
     """
     if not SHA256_RE.fullmatch(sha256):
-        raise HTTPException(status_code=400, detail="Not a sha256")
+        raise HTTPException(status_code=400, detail="No es un sha256")
     path = thumb_path(sha256)
     if not path.is_file() and not ensure_video_thumbnail(db, sha256):
-        raise HTTPException(status_code=404, detail="No thumbnail for this content (a damaged file, "
-                                                    "or a video whose disk is not connected)")
+        raise HTTPException(status_code=404, detail="No hay miniatura de este contenido (un archivo dañado, "
+                            "o un vídeo cuyo disco no está conectado)")
     # Named after its content: it never changes
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
@@ -69,11 +75,21 @@ def get_thumb(sha256: str, db: Session = Depends(get_db, scope="function")):
 # every seek in the player is a new request: holding a connection each ran the pool dry.
 @router.get("/original")
 def get_original(volume: str, path: str, db: Session = Depends(get_db, scope="function")):
-    """A catalogued file at full size, read from its disk if it is connected (nothing is written)"""
+    """
+    A catalogued file at full size, read from its disk if it is connected (nothing is written).
+    What browsers cannot show (HEIC, TIFF, RAW) is sent as JPEG.
+    """
     try:
-        return FileResponse(original_path(db, volume, path))
+        file = original_path(db, volume, path)
     except CatalogError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    if not needs_jpeg_preview(file):
+        return FileResponse(file)
+    try:
+        return Response(ImageProcessor.render_jpeg(file, FULL_SIZE), media_type="image/jpeg")
+    except Exception as e:   # damaged: the page shows its thumbnail, if there is one
+        logger.warning(f"No se puede abrir {file}: {e}")
+        raise HTTPException(status_code=422, detail=f"No se puede abrir «{path}»: el archivo puede estar dañado")
 
 
 class OpenRequest(BaseModel):
@@ -219,7 +235,7 @@ def export_album(request: AlbumRequest):
         finally:
             session.close()
 
-    task_id = task_queue.enqueue(f"Export {len(request.asset_ids)} favorites", run)
+    task_id = task_queue.enqueue(f"Copiar {len(request.asset_ids)} favoritas al álbum", run)
     return {"task_id": task_id}
 
 
@@ -298,7 +314,7 @@ def minimize(request: FolderRequest):
         finally:
             session.close()
 
-    task_id = task_queue.enqueue(f"Minimize {request.path or '/'} of {request.volume}", run)
+    task_id = task_queue.enqueue(f"Minimizar {request.path or '/'} de {request.volume}", run)
     return {"task_id": task_id}
 
 
@@ -328,7 +344,7 @@ def apply_changes():
         finally:
             session.close()
 
-    task_id = task_queue.enqueue("Apply the changes on the disks", run)
+    task_id = task_queue.enqueue("Aplicar los cambios en los discos", run)
     return {"task_id": task_id}
 
 
@@ -403,7 +419,7 @@ def copy_run(request: CopyRequest):
         finally:
             session.close()
 
-    task_id = task_queue.enqueue(f"Copy {request.path or '/'} from {request.source}", run)
+    task_id = task_queue.enqueue(f"Copiar {request.path or '/'} desde {request.source}", run)
     return {"task_id": task_id}
 
 
@@ -464,8 +480,78 @@ def sync_run(request: SyncRequest, db: Session = Depends(get_db)):
         finally:
             session.close()
 
-    task_id = task_queue.enqueue(f"Sync {', '.join(request.targets)}", run)
+    task_id = task_queue.enqueue(f"Sincronizar {', '.join(request.targets)}", run)
     return {"task_id": task_id}
+
+
+# --- Sending a project of the PC to the backup disks ---
+
+class ProjectTarget(BaseModel):
+    volume: str
+    path: Optional[str] = None   # folder on the disk for the project; none: the one suggested
+
+
+class ProjectBackupRequest(BaseModel):
+    folder_id: int               # the project (a scanned folder)
+    targets: list[ProjectTarget]
+
+
+def _enqueue_project(request: ProjectBackupRequest, name: str, action) -> dict:
+    targets = [(t.volume, t.path) for t in request.targets]
+
+    def run(task=None):
+        from database import SessionLocal
+        session = SessionLocal()
+        try:
+            return action(session, request.folder_id, targets, task)
+        finally:
+            session.close()
+
+    return {"task_id": task_queue.enqueue(name, run)}
+
+
+@router.post("/project/plan")
+def project_plan(request: ProjectBackupRequest):
+    """What each disk lacks of a project. In the background (it reads the whole project); copies nothing."""
+    return _enqueue_project(request, f"Comparar el proyecto {request.folder_id} con los backups", project_backup.preview)
+
+
+@router.post("/project/check")
+def project_check():
+    """How much of every project each backup disk has, for the project cards. In the background; copies nothing."""
+    def run(task=None):
+        from database import SessionLocal
+        session = SessionLocal()
+        try:
+            return project_backup.check_projects(session, task)
+        finally:
+            session.close()
+
+    return {"task_id": task_queue.enqueue("Comparar los proyectos con los backups", run)}
+
+
+@router.post("/project/run")
+def project_run(request: ProjectBackupRequest):
+    """Copy a project to the disks in the background; follow it with GET /api/photos/tasks/{task_id}"""
+    if not request.targets:
+        raise HTTPException(status_code=400, detail="Elige al menos un disco de destino")
+    return _enqueue_project(request, f"Enviar el proyecto {request.folder_id} a los backups", project_backup.send_project)
+
+
+@router.post("/project/discard")
+def project_discard(request: ProjectBackupRequest):
+    """
+    Discard on the backup disks what was discarded in the project after sending it: to `_papelera/` on the
+    connected disks in `targets`, and pending on the others. In the background.
+    """
+    if not request.targets:
+        raise HTTPException(status_code=400, detail="Elige al menos un disco")
+
+    def discard_there(session, folder_id, targets, task):
+        return project_backup.discard_on_disks(session, folder_id, [name for name, _ in targets], task)
+
+    return _enqueue_project(request, f"Descartar en los backups lo descartado en el proyecto {request.folder_id}",
+                            discard_there)
 
 
 class RepairRequest(BaseModel):
@@ -509,7 +595,7 @@ def repair_run(request: RepairRequest):
         finally:
             session.close()
 
-    task_id = task_queue.enqueue(f"Repair {request.path or '/'} of {request.disk}", run)
+    task_id = task_queue.enqueue(f"Reparar {request.path or '/'} de {request.disk}", run)
     return {"task_id": task_id}
 
 
@@ -542,7 +628,7 @@ def reduce_videos(request: ReduceRequest):
         finally:
             session.close()
 
-    task_id = task_queue.enqueue(f"Reduce videos of {request.path or '/'} on {request.volume}", run)
+    task_id = task_queue.enqueue(f"Reducir vídeos de {request.path or '/'} en {request.volume}", run)
     return {"task_id": task_id}
 
 
@@ -556,10 +642,10 @@ def videos_overview(db: Session = Depends(get_db)):
 def get_reduced(sha256: str, db: Session = Depends(get_db, scope="function")):
     """The reduced version (on the PC) of the video with this content"""
     if not SHA256_RE.fullmatch(sha256):
-        raise HTTPException(status_code=400, detail="Not a sha256")
+        raise HTTPException(status_code=400, detail="No es un sha256")
     row = db.query(VideoReduction).filter(VideoReduction.original_sha256 == sha256).first()
     if row is None or not video_reduce.work_file(row).is_file():
-        raise HTTPException(status_code=404, detail="No reduced version of this video on the PC")
+        raise HTTPException(status_code=404, detail="No hay una versión reducida de este vídeo en el PC")
     return FileResponse(video_reduce.work_file(row), media_type="video/mp4")
 
 
@@ -594,7 +680,7 @@ def reencode_videos():
         finally:
             session.close()
 
-    task_id = task_queue.enqueue("Make the reduced videos again", run)
+    task_id = task_queue.enqueue("Volver a hacer los vídeos reducidos", run)
     return {"task_id": task_id}
 
 
@@ -609,7 +695,7 @@ def apply_videos():
         finally:
             session.close()
 
-    task_id = task_queue.enqueue("Put the reduced videos on the disks", run)
+    task_id = task_queue.enqueue("Poner los vídeos reducidos en los discos", run)
     return {"task_id": task_id}
 
 
@@ -653,7 +739,7 @@ def remove_duplicates(request: DuplicatesRequest):
         finally:
             session.close()
 
-    task_id = task_queue.enqueue(f"Remove identical copies on {request.volume}", run)
+    task_id = task_queue.enqueue(f"Quitar copias idénticas en {request.volume}", run)
     return {"task_id": task_id}
 
 
@@ -703,7 +789,7 @@ def empty_trash(request: VolumeRequest):
         finally:
             session.close()
 
-    task_id = task_queue.enqueue(f"Empty the trash of {request.volume}", run)
+    task_id = task_queue.enqueue(f"Vaciar la papelera de {request.volume}", run)
     return {"task_id": task_id}
 
 
@@ -734,7 +820,7 @@ def rescue_run(request: FolderRequest):
         finally:
             session.close()
 
-    task_id = task_queue.enqueue(f"Rescue damaged photos of {request.path or '/'} on {request.volume}", run)
+    task_id = task_queue.enqueue(f"Rescatar fotos dañadas de {request.path or '/'} en {request.volume}", run)
     return {"task_id": task_id}
 
 
@@ -752,10 +838,10 @@ def rescue_choose(request: ChooseRequest, db: Session = Depends(get_db)):
 def get_rescued(sha256: str, db: Session = Depends(get_db, scope="function")):
     """The rescued version (on the PC) of the damaged photo with this content"""
     if not SHA256_RE.fullmatch(sha256):
-        raise HTTPException(status_code=400, detail="Not a sha256")
+        raise HTTPException(status_code=400, detail="No es un sha256")
     row = db.query(VideoReduction).filter(VideoReduction.original_sha256 == sha256).first()
     if row is None or row.kind != photo_rescue.RESCUE or not video_reduce.work_file(row).is_file():
-        raise HTTPException(status_code=404, detail="No rescued version of this photo on the PC")
+        raise HTTPException(status_code=404, detail="No hay una versión rescatada de esta foto en el PC")
     return FileResponse(video_reduce.work_file(row))
 
 

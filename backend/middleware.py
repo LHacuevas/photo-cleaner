@@ -31,13 +31,13 @@ class ErrorResponse:
 
 async def global_exception_handler(request: Request, exc: Exception):
     """Handle uncaught exceptions globally"""
-    logger.error(f"Unhandled exception: {exc}")
+    logger.error(f"Error no controlado: {exc}")
     logger.error(traceback.format_exc())
     
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content=ErrorResponse.to_dict(
-            "An unexpected error occurred",
+            "Ha ocurrido un error inesperado",
             code="INTERNAL_SERVER_ERROR",
             details={"path": str(request.url)}
         )
@@ -54,12 +54,12 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             "type": error["type"]
         })
     
-    logger.warning(f"Validation error on {request.url}: {errors}")
+    logger.warning(f"Datos no válidos en {request.url}: {errors}")
     
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content=ErrorResponse.to_dict(
-            "Validation error",
+            "Los datos enviados no son válidos",
             code="VALIDATION_ERROR",
             details={"errors": errors}
         )
@@ -126,17 +126,17 @@ class LocalRequestGuard:
         if scope["type"] == "http":
             headers = Headers(scope=scope)
             if self.allowed_hosts is not None and _hostname(headers.get("host", "")) not in self.allowed_hosts:
-                await self._reject(scope, receive, send, "Host not allowed")
+                await self._reject(scope, receive, send, "Host no permitido")
                 return
             origin = headers.get("origin")
             if scope["method"] not in SAFE_METHODS and origin is not None and not self.origin_allowed(origin):
-                await self._reject(scope, receive, send, "Origin not allowed")
+                await self._reject(scope, receive, send, "Origen no permitido")
                 return
         await self.app(scope, receive, send)
 
     @staticmethod
     async def _reject(scope, receive, send, message: str):
-        logger.warning(f"Rejected {scope.get('method')} {scope.get('path')}: {message}")
+        logger.warning(f"Rechazado {scope.get('method')} {scope.get('path')}: {message}")
         response = JSONResponse(
             status_code=status.HTTP_403_FORBIDDEN,
             content=ErrorResponse.to_dict(message, code="FORBIDDEN"),

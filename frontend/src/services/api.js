@@ -14,6 +14,11 @@ export const foldersAPI = {
   scan: (path, recursive = false) => api.post('/folders/scan', { path, recursive }),
   getStats: (folderId) => api.get(`/folders/stats/${folderId}`),
   list: () => api.get('/folders/list'),
+  // Photos copied into its folder since the last scan, and the scan that adds them
+  newPhotos: (folderId) => api.get(`/folders/new-photos/${folderId}`),
+  rescan: (folderId) => api.post(`/folders/rescan/${folderId}`),
+  // Bytes of its originals, videos, web versions... It goes through the whole folder
+  sizes: (folderId) => api.get(`/folders/sizes/${folderId}`),
   // Without a path: shortcuts (Pictures, Desktop...) and drives
   browse: (path = null) => api.get('/folders/browse', { params: path ? { path } : {} }),
 };
@@ -88,7 +93,7 @@ export default api;
 export function apiErrorMessage(error, fallback) {
   if (error?.request && !error.response) {
     // No HTTP answer at all ("Network Error"): the backend is not running or not reachable
-    return `Cannot connect to the backend (${API_BASE_URL}). Make sure it is running: start.bat opens it in its own window.`;
+    return `No se puede conectar con el backend (${API_BASE_URL}). Comprueba que está en marcha: start.bat lo abre en su propia ventana.`;
   }
   const data = error?.response?.data;
   return (typeof data?.detail === 'string' && data.detail) || data?.message || fallback;
@@ -120,6 +125,12 @@ export const catalogAPI = {
   syncRun: (sources, targets, conflicts = false, favoritesOnly = []) => api.post('/catalog/sync/run', {
     sources, targets, conflicts, favorites_only: favoritesOnly,
   }),
+  // Send a project of the PC to the backup disks. targets: [{ volume, path? }]; both are background tasks
+  projectPlan: (folderId, targets) => api.post('/catalog/project/plan', { folder_id: folderId, targets }),
+  projectCheck: () => api.post('/catalog/project/check'),   // every project, for the cards; a background task too
+  projectRun: (folderId, targets) => api.post('/catalog/project/run', { folder_id: folderId, targets }),
+  // What was discarded in the project after sending it: to the trash of these connected disks too (background task)
+  projectDiscard: (folderId, targets) => api.post('/catalog/project/discard', { folder_id: folderId, targets }),
   // Repair the empty or damaged files of `disk` with the good copies `source` has
   repairPlan: (disk, source, path, setAside = false, kind = undefined) =>
     api.post('/catalog/repair/plan', { disk, source, path, set_aside: setAside, kind }),

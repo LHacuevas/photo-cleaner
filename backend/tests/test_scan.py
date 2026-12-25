@@ -176,7 +176,7 @@ def test_scan_rejects_relative_path(client):
     response = client.post("/api/folders/scan", json={"path": "Imatges"})
 
     assert response.status_code == 400
-    assert "full path" in response.json()["detail"]
+    assert "ruta completa" in response.json()["detail"]
 
 
 def test_scan_accepts_path_pasted_with_quotes(client, photo_folder):

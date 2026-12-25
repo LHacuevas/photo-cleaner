@@ -30,32 +30,32 @@ function differences(node) {
 }
 
 const SORTS = {
-  differences: { label: 'Differences', compare: (a, b) => differences(b) - differences(a) || b.files - a.files },
-  name: { label: 'Name', compare: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) },
-  size: { label: 'Space', compare: (a, b) => b.bytes - a.bytes },
+  differences: { label: 'Diferencias', compare: (a, b) => differences(b) - differences(a) || b.files - a.files },
+  name: { label: 'Nombre', compare: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) },
+  size: { label: 'Espacio', compare: (a, b) => b.bytes - a.bytes },
 };
 
 // The kinds of file the comparison can be narrowed to (as in the catalog)
-const KINDS = { photo: 'Photos', video: 'Videos', other: 'Other files' };
+const KINDS = { photo: 'Fotos', video: 'Vídeos', other: 'Otros archivos' };
 
 function withKind(params, kind) {
   return kind ? { ...params, kind } : params;
 }
 
 const SITUATIONS = {
-  both: { label: 'on both', tone: 'good' },
-  only: { label: 'only here', tone: 'critical' },
-  empty: { label: 'empty (0 bytes)', tone: 'warning' },
-  damaged: { label: 'does not open', tone: 'warning' },
-  unreadable: { label: 'unreadable', tone: 'warning' },
-  gone: { label: 'gone since last scan', tone: 'none' },
+  both: { label: 'en los dos', tone: 'good' },
+  only: { label: 'solo aquí', tone: 'critical' },
+  empty: { label: 'vacío (0 bytes)', tone: 'warning' },
+  damaged: { label: 'no se abre', tone: 'warning' },
+  unreadable: { label: 'no se puede leer', tone: 'warning' },
+  gone: { label: 'desaparecido desde el último escaneo', tone: 'none' },
 };
 
 function MatchBar({ node, nameB }) {
   const parts = [
-    { key: 'both', count: node.both, tone: 'good', label: `on ${nameB} too` },
-    { key: 'only', count: node.only, tone: 'critical', label: 'only here' },
-    { key: 'problems', count: problems(node), tone: 'warning', label: 'empty, damaged or unreadable' },
+    { key: 'both', count: node.both, tone: 'good', label: `también en ${nameB}` },
+    { key: 'only', count: node.only, tone: 'critical', label: 'solo aquí' },
+    { key: 'problems', count: problems(node), tone: 'warning', label: 'vacíos, dañados o ilegibles' },
   ].filter((part) => part.count);
   const total = parts.reduce((sum, part) => sum + part.count, 0);
   if (!total) {
@@ -83,10 +83,10 @@ function subfolder(file, folder) {
 
 // The groups the file list can be narrowed to, the most urgent first
 const FILE_GROUPS = [
-  { key: 'only', label: 'Only here', match: (f) => f.situation === 'only' },
-  { key: 'problems', label: 'Empty or damaged', match: (f) => ['empty', 'damaged', 'unreadable'].includes(f.situation) },
-  { key: 'gone', label: 'Gone', match: (f) => f.situation === 'gone' },
-  { key: 'both', label: 'Fine', match: (f) => f.situation === 'both' },
+  { key: 'only', label: 'Solo aquí', match: (f) => f.situation === 'only' },
+  { key: 'problems', label: 'Vacíos o dañados', match: (f) => ['empty', 'damaged', 'unreadable'].includes(f.situation) },
+  { key: 'gone', label: 'Desaparecidos', match: (f) => f.situation === 'gone' },
+  { key: 'both', label: 'Bien', match: (f) => f.situation === 'both' },
 ];
 
 function FileList({ folder, files, nameA, nameB, connected, everything, onEverything }) {
@@ -95,7 +95,7 @@ function FileList({ folder, files, nameA, nameB, connected, everything, onEveryt
   const [group, setGroup] = useState(null);     // null: the first group that has files
 
   if (files === null) {
-    return <div className="compare-files archive-muted">Loading…</div>;
+    return <div className="compare-files archive-muted">Cargando…</div>;
   }
   const groups = FILE_GROUPS
     .map((g) => ({ ...g, files: files.filter(g.match) }))
@@ -107,10 +107,10 @@ function FileList({ folder, files, nameA, nameB, connected, everything, onEveryt
     <div className="compare-files">
       <div className="compare-files-bar">
         <span className="archive-muted">
-          {files.length.toLocaleString()} file{files.length === 1 ? '' : 's'}
-          {' '}({size(files.reduce((sum, f) => sum + (f.size || 0), 0))}) in this folder and its subfolders
-          {' '}· click one to see it next to the copy on {nameB}
-          {!connected[nameA] && ` · «${nameA}» is not connected: thumbnails only`}
+          {files.length.toLocaleString()} archivo{files.length === 1 ? '' : 's'}
+          {' '}({size(files.reduce((sum, f) => sum + (f.size || 0), 0))}) en esta carpeta y sus subcarpetas
+          {' '}· haz clic en uno para verlo junto a la copia de {nameB}
+          {!connected[nameA] && ` · «${nameA}» no está conectado: solo miniaturas`}
         </span>
         <span className="compare-files-views">
           {groups.map((g) => (
@@ -132,19 +132,19 @@ function FileList({ folder, files, nameA, nameB, connected, everything, onEveryt
             className={`archive-chip${view === 'photos' ? ' active' : ''}`}
             onClick={() => setView('photos')}
           >
-            <LayoutGrid size={14} /> Photos
+            <LayoutGrid size={14} /> Fotos
           </button>
           <button
             type="button"
             className={`archive-chip${view === 'list' ? ' active' : ''}`}
             onClick={() => setView('list')}
           >
-            <List size={14} /> List
+            <List size={14} /> Lista
           </button>
         </span>
       </div>
       {files.length === 0 && (
-        <p className="archive-muted">Every file of this folder and its subfolders is fine on {nameB}.</p>
+        <p className="archive-muted">Todos los archivos de esta carpeta y sus subcarpetas están bien en {nameB}.</p>
       )}
       {files.length > 0 && view === 'photos' && (
         <div className="compare-grid">
@@ -176,7 +176,7 @@ function FileList({ folder, files, nameA, nameB, connected, everything, onEveryt
                 <span className="compare-card-size">{size(file.size)}</span>
                 <span className="legend-item compare-card-meta">
                   <span className={`legend-swatch tone-${situation.tone}`} />
-                  {file.situation === 'only' && file.other_path ? `other version on ${nameB}` : situation.label}
+                  {file.situation === 'only' && file.other_path ? `otra versión en ${nameB}` : situation.label}
                 </span>
               </button>
             );
@@ -187,10 +187,10 @@ function FileList({ folder, files, nameA, nameB, connected, everything, onEveryt
         <table>
           <thead>
             <tr>
-              <th>File</th>
-              <th className="num">Size</th>
-              <th>Here</th>
-              <th>On {nameB}</th>
+              <th>Archivo</th>
+              <th className="num">Tamaño</th>
+              <th>Aquí</th>
+              <th>En {nameB}</th>
             </tr>
           </thead>
           <tbody>
@@ -200,7 +200,7 @@ function FileList({ folder, files, nameA, nameB, connected, everything, onEveryt
                 <tr key={file.rel_path} className="compare-file-row" onClick={() => setViewing(index)}>
                   <td className="compare-file-name" title={file.rel_path}>
                     {file.rel_path.split('/').pop()}
-                    {file.duplicate && <span className="compare-dup" title="Another file of this disk has the same content">duplicate</span>}
+                    {file.duplicate && <span className="compare-dup" title="Otro archivo de este disco tiene el mismo contenido">duplicado</span>}
                     {subfolder(file, folder) && <div className="archive-muted">{subfolder(file, folder)}</div>}
                   </td>
                   <td className="num">{size(file.size)}</td>
@@ -223,11 +223,11 @@ function FileList({ folder, files, nameA, nameB, connected, everything, onEveryt
         </table>
       )}
       {listed.length > FILES_SHOWN && (
-        <p className="archive-muted">… and {listed.length - FILES_SHOWN} more (the CSV of «comparar» has them all).</p>
+        <p className="archive-muted">… y {listed.length - FILES_SHOWN} más (el CSV de «comparar» los tiene todos).</p>
       )}
       <label className="archive-check">
         <input type="checkbox" checked={everything} onChange={(e) => onEverything(e.target.checked)} />
-        Also the files that are fine (and where they are on {nameB})
+        También los archivos que están bien (y dónde están en {nameB})
       </label>
       {viewing !== null && (
         <CatalogPhotoCompare
@@ -268,7 +268,7 @@ function ArchiveCompare() {
   const loadVolumes = useCallback((refresh = false) => (
     catalogAPI.volumes(refresh)
       .then((response) => setVolumes(response.data))
-      .catch((error) => toast.error(apiErrorMessage(error, 'Cannot load the catalogued disks')))
+      .catch((error) => toast.error(apiErrorMessage(error, 'No se pueden cargar los discos catalogados')))
   ), [toast]);
 
   useEffect(() => {
@@ -284,7 +284,7 @@ function ArchiveCompare() {
       setResult({ ...data, byPath: new Map(data.folders.map((f) => [f.path, f])) });
       setOpenFiles(null);
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot compare these disks'));
+      toast.error(apiErrorMessage(error, 'No se pueden comparar estos discos'));
     }
   }, [a, b, kind, loadVolumes, toast]);
 
@@ -292,10 +292,10 @@ function ArchiveCompare() {
     setValidating(node.path);
     try {
       const response = await catalogAPI.validate(a, b, node.path);
-      toast.success(`Validated: «${node.name}» on ${a} and «${response.data.partner || '(root)'}» on ${b}`);
+      toast.success(`Validada: «${node.name}» en ${a} y «${response.data.partner || '(raíz)'}» en ${b}`);
       await refresh();
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot validate this folder'));
+      toast.error(apiErrorMessage(error, 'No se puede validar esta carpeta'));
     } finally {
       setValidating(null);
     }
@@ -326,7 +326,7 @@ function ArchiveCompare() {
         setExpanded(open);
         setResult({ ...data, byPath });
       })
-      .catch((error) => !cancelled && toast.error(apiErrorMessage(error, 'Cannot compare these disks')))
+      .catch((error) => !cancelled && toast.error(apiErrorMessage(error, 'No se pueden comparar estos discos')))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -374,7 +374,7 @@ function ArchiveCompare() {
       const response = await catalogAPI.compareFiles(a, b, path, everything, true, kind);
       setOpenFiles((current) => (current?.path === path ? { path, everything, files: response.data } : current));
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'Cannot list the files of this folder'));
+      toast.error(apiErrorMessage(error, 'No se pueden listar los archivos de esta carpeta'));
       setOpenFiles(null);
     }
   };
@@ -407,17 +407,17 @@ function ArchiveCompare() {
           <button type="button" className="btn btn-secondary archive-back" onClick={() => navigate('/archive')}>
             <ArrowLeft size={18} />
           </button>
-          <h1>Compare disks</h1>
+          <h1>Comparar discos</h1>
         </div>
       </div>
 
       <div className="archive-content">
         <div className="compare-pickers">
           <label>
-            <span className="archive-muted">Disk</span>
+            <span className="archive-muted">Disco</span>
             <select className="input" value={a} onChange={(e) => choose('a', e.target.value)}>
               {volumes.map((v) => (
-                <option key={v.name} value={v.name}>{v.name}{v.connected ? ` — connected (${v.root})` : ''}</option>
+                <option key={v.name} value={v.name}>{v.name}{v.connected ? ` — conectado (${v.root})` : ''}</option>
               ))}
             </select>
           </label>
@@ -425,44 +425,44 @@ function ArchiveCompare() {
             type="button"
             className="btn btn-secondary"
             onClick={() => setSearchParams(withKind({ a: b, b: a }, kind))}
-            title="Swap: see what the other disk has that this one lacks"
+            title="Intercambiar: ver qué tiene el otro disco que le falta a este"
             disabled={!a || !b}
           >
             <ArrowLeftRight size={18} />
           </button>
           <label>
-            <span className="archive-muted">compared with</span>
+            <span className="archive-muted">comparado con</span>
             <select className="input" value={b} onChange={(e) => choose('b', e.target.value)}>
               {volumes.map((v) => (
-                <option key={v.name} value={v.name}>{v.name}{v.connected ? ` — connected (${v.root})` : ''}</option>
+                <option key={v.name} value={v.name}>{v.name}{v.connected ? ` — conectado (${v.root})` : ''}</option>
               ))}
             </select>
           </label>
           <label>
-            <span className="archive-muted">files</span>
+            <span className="archive-muted">archivos</span>
             <select
               className="input"
               value={kind || ''}
               onChange={(e) => setSearchParams(withKind({ a, b }, e.target.value || undefined))}
             >
-              <option value="">All</option>
+              <option value="">Todos</option>
               {Object.entries(KINDS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
           </label>
           <p className="archive-muted compare-explain">
-            By content, whatever the folder or file name. The folders are those of <strong>{a}</strong>; swap the
-            disks to see what <strong>{b}</strong> has that {a} lacks.
+            Por contenido, se llamen como se llamen la carpeta y el archivo. Las carpetas son las de <strong>{a}</strong>;
+            intercambia los discos para ver qué tiene <strong>{b}</strong> que le falta a {a}.
           </p>
         </div>
 
         {volumes.length > 0 && volumes.length < 2 && (
-          <div className="card archive-empty"><p>Catalogue a second disk to compare.</p></div>
+          <div className="card archive-empty"><p>Cataloga un segundo disco para comparar.</p></div>
         )}
 
         {loading && (
           <div className="compare-loading">
             <div className="spinner"></div>
-            <span className="archive-muted">Comparing every file of both disks (a few seconds the first time)…</span>
+            <span className="archive-muted">Comparando todos los archivos de los dos discos (la primera vez, unos segundos)…</span>
           </div>
         )}
 
@@ -470,57 +470,57 @@ function ArchiveCompare() {
           <>
             <div className="archive-summary">
               <div className="archive-tile">
-                <div className="archive-tile-label">Files on {result.a}</div>
+                <div className="archive-tile-label">Archivos en {result.a}</div>
                 <div className="archive-tile-value">{root.files.toLocaleString()}</div>
                 <div className="archive-tile-detail">{size(root.bytes)}</div>
               </div>
               <div className="archive-tile">
-                <div className="archive-tile-label">Also on {result.b}</div>
+                <div className="archive-tile-label">También en {result.b}</div>
                 <div className="archive-tile-value">
                   {root.files ? `${Math.floor((1000 * root.both) / root.files) / 10}%` : '—'}
                 </div>
-                <div className="archive-tile-detail">{root.both.toLocaleString()} files, anywhere on the disk</div>
+                <div className="archive-tile-detail">{root.both.toLocaleString()} archivos, en cualquier sitio del disco</div>
                 <MatchBar node={root} nameB={result.b} />
               </div>
               <div className="archive-tile">
-                <div className="archive-tile-label">Only on {result.a}</div>
+                <div className="archive-tile-label">Solo en {result.a}</div>
                 <div className="archive-tile-value">{root.only.toLocaleString()}</div>
                 <div className="archive-tile-detail">
-                  {size(root.only_bytes)} · {onlyPct < 1 && onlyPct > 0 ? '<1' : Math.round(onlyPct)}% of the files
-                  {root.versions > 0 && ` · ${root.versions.toLocaleString()} with another version of the photo on ${result.b}`}
+                  {size(root.only_bytes)} · {onlyPct < 1 && onlyPct > 0 ? '<1' : Math.round(onlyPct)}% de los archivos
+                  {root.versions > 0 && ` · ${root.versions.toLocaleString()} con otra versión de la foto en ${result.b}`}
                 </div>
               </div>
               <div className="archive-tile">
-                <div className="archive-tile-label">Empty, damaged or unreadable</div>
+                <div className="archive-tile-label">Vacíos, dañados o ilegibles</div>
                 <div className="archive-tile-value">{problems(root).toLocaleString()}</div>
                 <div className="archive-tile-detail">
-                  {root.empty.toLocaleString()} empty · {root.damaged.toLocaleString()} do not open
-                  {root.unreadable > 0 && ` · ${root.unreadable.toLocaleString()} unreadable`}
+                  {root.empty.toLocaleString()} vacíos · {root.damaged.toLocaleString()} no se abren
+                  {root.unreadable > 0 && ` · ${root.unreadable.toLocaleString()} ilegibles`}
                   <br />
-                  {root.recoverable.toLocaleString()} with a good file of the same name on {result.b}
+                  {root.recoverable.toLocaleString()} con un archivo bueno del mismo nombre en {result.b}
                 </div>
               </div>
               <div className="archive-tile">
-                <div className="archive-tile-label">Repeated copies on {result.a}</div>
+                <div className="archive-tile-label">Copias repetidas en {result.a}</div>
                 <div className="archive-tile-value">{root.duplicates.toLocaleString()}</div>
-                <div className="archive-tile-detail">extra copies of a content already in another folder</div>
+                <div className="archive-tile-detail">copias de más de un contenido que ya está en otra carpeta</div>
               </div>
             </div>
 
             <div className="archive-toolbar">
               <div className="archive-legend">
-                <span className="legend-item"><span className="legend-swatch tone-good" />on {result.b} too</span>
-                <span className="legend-item"><span className="legend-swatch tone-critical" />only on {result.a}</span>
+                <span className="legend-item"><span className="legend-swatch tone-good" />también en {result.b}</span>
+                <span className="legend-item"><span className="legend-swatch tone-critical" />solo en {result.a}</span>
                 <span className="legend-item">
-                  <span className="legend-swatch tone-warning" />empty, damaged or unreadable
+                  <span className="legend-swatch tone-warning" />vacíos, dañados o ilegibles
                 </span>
               </div>
               <div className="archive-controls">
                 <label className="archive-check">
                   <input type="checkbox" checked={onlyDifferent} onChange={(e) => setOnlyDifferent(e.target.checked)} />
-                  Only folders with differences
+                  Solo carpetas con diferencias
                 </label>
-                <span className="archive-muted">Sort:</span>
+                <span className="archive-muted">Orden:</span>
                 {Object.entries(SORTS).map(([key, { label }]) => (
                   <button
                     key={key}
@@ -536,21 +536,21 @@ function ArchiveCompare() {
                   className="archive-chip"
                   onClick={() => setExpanded(new Set(result.folders.filter((f) => f.children.length).map((f) => f.path)))}
                 >
-                  Expand all
+                  Desplegar todo
                 </button>
-                <button type="button" className="archive-chip" onClick={() => setExpanded(new Set(['']))}>Collapse</button>
+                <button type="button" className="archive-chip" onClick={() => setExpanded(new Set(['']))}>Plegar</button>
               </div>
             </div>
 
-            <div className="archive-table" role="treegrid" aria-label={`Folders of ${result.a} compared with ${result.b}`}>
+            <div className="archive-table" role="treegrid" aria-label={`Carpetas de ${result.a} comparadas con ${result.b}`}>
               <div className="archive-row compare-row archive-head" role="row">
-                <span role="columnheader">Folder of {result.a}</span>
-                <span role="columnheader" className="num">Files</span>
-                <span role="columnheader" className="num">Size</span>
-                <span role="columnheader">On {result.b}?</span>
-                <span role="columnheader" className="num">Only here</span>
-                <span role="columnheader" className="num">Problems</span>
-                <span role="columnheader">Its content on {result.b} is in</span>
+                <span role="columnheader">Carpeta de {result.a}</span>
+                <span role="columnheader" className="num">Archivos</span>
+                <span role="columnheader" className="num">Tamaño</span>
+                <span role="columnheader">¿En {result.b}?</span>
+                <span role="columnheader" className="num">Solo aquí</span>
+                <span role="columnheader" className="num">Problemas</span>
+                <span role="columnheader">Su contenido en {result.b} está en</span>
                 <span role="columnheader" />
               </div>
               {rows.map(({ node, depth }) => {
@@ -559,9 +559,9 @@ function ArchiveCompare() {
                 const ownMissing = !missingWhole && node.children.length > 0 && node.own_only > 0
                   && node.own_only === node.own_files;
                 const onlyTitle = node.only && node.children.length
-                  ? `${node.own_only.toLocaleString()} (${size(node.own_only_bytes)}) in this folder itself, `
+                  ? `${node.own_only.toLocaleString()} (${size(node.own_only_bytes)}) en esta misma carpeta, `
                     + `${(node.only - node.own_only).toLocaleString()} (${size(node.only_bytes - node.own_only_bytes)}) `
-                    + 'in its subfolders'
+                    + 'en sus subcarpetas'
                   : undefined;
                 // The same folder should have the same name on every disk. Only offered when its pair sits
                 // where its parent went (not when its content is spread, or inside a subfolder there)
@@ -591,7 +591,7 @@ function ArchiveCompare() {
                             type="button"
                             className="archive-expand"
                             onClick={() => toggle(node.path)}
-                            aria-label={expanded.has(node.path) ? 'Collapse' : 'Expand'}
+                            aria-label={expanded.has(node.path) ? 'Plegar' : 'Desplegar'}
                           >
                             {expanded.has(node.path) ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                           </button>
@@ -609,14 +609,14 @@ function ArchiveCompare() {
                           <button
                             type="button"
                             className="compare-renamed"
-                            title={`On ${result.b} this folder is called «${partnerName}». Click to give both the same name.`}
+                            title={`En ${result.b} esta carpeta se llama «${partnerName}». Haz clic para darles a las dos el mismo nombre.`}
                             onClick={() => setRenaming(node)}
                           >
-                            name differs
+                            nombre distinto
                           </button>
                         )}
                         {node.gone > 0 && (
-                          <span className="archive-problem" title={`${node.gone} files are gone since the last scan`}>
+                          <span className="archive-problem" title={`${node.gone} archivos han desaparecido desde el último escaneo`}>
                             <AlertTriangle size={14} />
                           </span>
                         )}
@@ -634,8 +634,8 @@ function ArchiveCompare() {
                       </span>
                       <span
                         className="num"
-                        title={problems(node) ? `${node.empty} empty, ${node.damaged} do not open, ${node.unreadable} unreadable`
-                          + ` · ${node.recoverable} with a good file of the same name on ${result.b}` : undefined}
+                        title={problems(node) ? `${node.empty} vacíos, ${node.damaged} no se abren, ${node.unreadable} ilegibles`
+                          + ` · ${node.recoverable} con un archivo bueno del mismo nombre en ${result.b}` : undefined}
                       >
                         {problems(node) ? (
                           <>
@@ -644,7 +644,7 @@ function ArchiveCompare() {
                               {/* Empty files have no size: say what they are instead of "0 B" */}
                               {node.problem_bytes > 0 && size(node.problem_bytes)}
                               {node.problem_bytes > 0 && node.empty > 0 && ' · '}
-                              {node.empty > 0 && (node.empty === problems(node) ? 'empty' : `${node.empty.toLocaleString()} empty`)}
+                              {node.empty > 0 && (node.empty === problems(node) ? 'vacíos' : `${node.empty.toLocaleString()} vacíos`)}
                             </div>
                           </>
                         ) : '—'}
@@ -661,30 +661,30 @@ function ArchiveCompare() {
                         {ownMissing && (
                           <span
                             className="compare-missing"
-                            title={`Its ${node.own_files.toLocaleString()} own files (${size(node.own_only_bytes)}) are not `
-                              + `on ${result.b}; what follows is where its subfolders are`}
+                            title={`Sus ${node.own_files.toLocaleString()} archivos propios (${size(node.own_only_bytes)}) no están `
+                              + `en ${result.b}; lo que sigue es dónde están sus subcarpetas`}
                           >
-                            <FileWarning size={14} /> {node.own_files.toLocaleString()} own files missing ·
+                            <FileWarning size={14} /> {node.own_files === 1 ? 'falta 1 archivo propio' : `faltan ${node.own_files.toLocaleString()} archivos propios`} ·
                           </span>
                         )}
                         {missingWhole ? (
-                          <span className="compare-missing"><FileWarning size={14} /> not on {result.b}</span>
+                          <span className="compare-missing"><FileWarning size={14} /> no está en {result.b}</span>
                         ) : node.partner !== null ? (
                           <>
                             {node.partner === node.path
-                              ? <span className="archive-muted">same path</span>
-                              : node.partner || '(root)'}
+                              ? <span className="archive-muted">misma ruta</span>
+                              : node.partner || '(raíz)'}
                             {node.partner_files < node.both && (
                               <span
                                 className="archive-muted"
-                                title={`${node.both - node.partner_files} of its files on ${result.b} are elsewhere`}
+                                title={`${node.both - node.partner_files} de sus archivos están en otro sitio de ${result.b}`}
                               >
                                 {' '}· {Math.floor((100 * node.partner_files) / node.both)}%
                               </span>
                             )}
                           </>
                         ) : node.partner_scattered ? (
-                          <span className="archive-muted">spread over several folders</span>
+                          <span className="archive-muted">repartida en varias carpetas</span>
                         ) : (
                           <span className="archive-muted">—</span>
                         )}
@@ -695,12 +695,12 @@ function ArchiveCompare() {
                             type="button"
                             className="archive-chip"
                             onClick={() => setCopying(node)}
-                            title={`Copy to ${result.b} (or other disks) what they lack of this folder: about `
-                              + `${size(node.only_bytes)} (the exact figure is in the next step)`
-                              + (kind ? `. Only the ${KINDS[kind].toLowerCase()}, as filtered` : '')}
+                            title={`Copiar a ${result.b} (o a otros discos) lo que les falta de esta carpeta: unos `
+                              + `${size(node.only_bytes)} (la cifra exacta sale en el paso siguiente)`
+                              + (kind ? `. Solo ${KINDS[kind].toLowerCase()}, como en el filtro` : '')}
                           >
                             <CopyIcon size={14} />
-                            Copy · {size(node.only_bytes)}
+                            Copiar · {size(node.only_bytes)}
                           </button>
                         )}
                         {problems(node) > 0 && (
@@ -708,17 +708,17 @@ function ArchiveCompare() {
                             type="button"
                             className="archive-chip"
                             onClick={() => setRepairing(node)}
-                            title={`Replace its ${problems(node)} empty or damaged files with the good copy of `
-                              + `${result.b}, or clean them up`
-                              + (kind ? `. Only the ${KINDS[kind].toLowerCase()}, as filtered` : '')}
+                            title={`Sustituir sus ${problems(node)} archivos vacíos o dañados por la copia buena de `
+                              + `${result.b}, o limpiarlos`
+                              + (kind ? `. Solo ${KINDS[kind].toLowerCase()}, como en el filtro` : '')}
                           >
                             <Wrench size={14} />
-                            Repair · {problems(node).toLocaleString()}
+                            Reparar · {problems(node).toLocaleString()}
                           </button>
                         )}
                         {node.reviewed && node.partner_reviewed ? (
-                          <span className="compare-validated" title={`Reviewed on ${result.a} and on ${result.b}`}>
-                            <CheckCircle2 size={14} /> validated
+                          <span className="compare-validated" title={`Revisada en ${result.a} y en ${result.b}`}>
+                            <CheckCircle2 size={14} /> validada
                           </span>
                         ) : differences(node) === 0 && node.files > 0 && node.partner !== null
                           && node.partner_files === node.both && (
@@ -727,10 +727,10 @@ function ArchiveCompare() {
                             className="archive-chip"
                             disabled={validating !== null}
                             onClick={() => validate(node)}
-                            title={`Same content on both: mark this folder and «${node.partner || '(root)'}» on ${result.b} as reviewed`}
+                            title={`El mismo contenido en los dos: marcar como revisadas esta carpeta y «${node.partner || '(raíz)'}» en ${result.b}`}
                           >
                             <CheckCheck size={14} />
-                            Validate
+                            Validar
                           </button>
                         )}
                         {kind === 'video' && node.files > 0 && connected[result.a] && (
@@ -738,10 +738,10 @@ function ArchiveCompare() {
                             type="button"
                             className="archive-chip"
                             onClick={() => navigate(`/archive/videos?${new URLSearchParams({ volume: result.a, path: node.path })}`)}
-                            title="Find the heavy videos of this folder and make them smaller, choosing one by one"
+                            title="Buscar los vídeos pesados de esta carpeta y hacerlos más pequeños, eligiéndolos uno a uno"
                           >
                             <Film size={14} />
-                            Reduce
+                            Reducir
                           </button>
                         )}
                         {node.files > 0 && (
@@ -749,10 +749,10 @@ function ArchiveCompare() {
                             type="button"
                             className={`archive-chip${openFiles?.path === node.path ? ' active' : ''}`}
                             onClick={() => showFiles(node.path)}
-                            title="The files of this folder and its subfolders that are not fine on the other disk"
+                            title="Los archivos de esta carpeta y sus subcarpetas que no están bien en el otro disco"
                           >
                             <List size={14} />
-                            Files
+                            Archivos
                           </button>
                         )}
                       </span>
