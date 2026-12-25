@@ -93,7 +93,7 @@ class ProjectPlan(CopyPlan):
     present: int = 0         # files the disk already has, in any folder
 
 
-def _hash_of(path: Path, stat) -> Optional[str]:
+def hash_of(path: Path, stat) -> Optional[str]:
     key = os.path.normcase(path)
     with _hashes_lock:
         known = _hashes.get(key)
@@ -114,6 +114,16 @@ def _photos_of(db: Session, folder_id: int) -> list:
                 .filter(Photo.folder_id == folder_id, Photo.is_deleted.is_(False)).one())
 
 
+def other_projects(db: Session, folder: Folder) -> dict:
+    """
+    {normcased path: name} of the other projects. One off the list cannot be sent on its own: it is
+    left out, so that its files go with the project that contains it.
+    """
+    own = os.path.normcase(folder.path)
+    return {os.path.normcase(f.path): f.name for f in db.query(Folder).filter(Folder.hidden.is_(False))
+            if os.path.normcase(f.path) != own}
+
+
 def read_project(db: Session, folder_id: int, task=None) -> Project:
     """The files of the project that would be sent, identified by their content"""
     folder = db.get(Folder, folder_id)
@@ -124,10 +134,7 @@ def read_project(db: Session, folder_id: int, task=None) -> Project:
         raise CatalogError(f"No existe la carpeta del proyecto: {folder.path}")
     project = Project(folder, root, photos=_photos_of(db, folder.id))
 
-    own = os.path.normcase(folder.path)
-    # A project off the list cannot be sent on its own: its files go with the project that contains it
-    others = {os.path.normcase(f.path): f.name for f in db.query(Folder).filter(Folder.hidden.is_(False))
-              if os.path.normcase(f.path) != own}
+    own, others = os.path.normcase(folder.path), other_projects(db, folder)
     project.other_projects = sorted(name for path, name in others.items() if path.startswith(own.rstrip(os.sep) + os.sep))
     favorites = {os.path.normcase(name) for (name,) in db.query(Photo.filename).filter(
         Photo.folder_id == folder.id, Photo.is_favorite.is_(True), Photo.is_deleted.is_(False))}
@@ -168,7 +175,7 @@ def read_project(db: Session, folder_id: int, task=None) -> Project:
     total, done = sum(stat.st_size for _, stat in found), 0
     with ThreadPoolExecutor(HASH_WORKERS) as pool:
         def read(item):
-            return None if task is not None and task.is_cancelled else _hash_of(*item)
+            return None if task is not None and task.is_cancelled else hash_of(*item)
 
         for (path, stat), sha256 in zip(found, pool.map(read, found)):
             if task is not None:
@@ -252,7 +259,7 @@ def _kept_in_projects(db: Session, project: Project) -> set:
                                             Photo.size.in_(sizes[start:start + IN_CHUNK])):
             path = get_original_path(photo)
             try:
-                kept.add(_hash_of(path, path.stat()))
+                kept.add(hash_of(path, path.stat()))
             except OSError:
                 continue   # that project is not on the PC any more
     return kept

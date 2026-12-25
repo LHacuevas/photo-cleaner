@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database import VideoReduction, Volume, get_db
-from utils import catalog_album, catalog_cleanup, photo_reduce, photo_rescue, project_backup, video_reduce
+from utils import catalog_album, catalog_cleanup, photo_reduce, photo_rescue, project_backup, project_videos, video_reduce
 from utils.catalog import (BOTH, CatalogError, check_kind, connected_roots, ensure_video_thumbnail, folder_comparison,
                            folder_tree, normalize_folder, open_in_explorer, original_path, set_folder_review, thumb_path, volume_statuses)
 
@@ -552,6 +552,71 @@ def project_discard(request: ProjectBackupRequest):
 
     return _enqueue_project(request, f"Descartar en los backups lo descartado en el proyecto {request.folder_id}",
                             discard_there)
+
+
+# --- Reducing the videos of a project before sending it ---
+
+@router.get("/project/{folder_id}/videos")
+def project_videos_overview(folder_id: int, db: Session = Depends(get_db)):
+    """Reduced videos of the project to review, and the originals replaced that still take space"""
+    try:
+        return project_videos.overview(db, folder_id)
+    except CatalogError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/project/{folder_id}/videos/candidates")
+def project_video_candidates(folder_id: int, db: Session = Depends(get_db)):
+    """Videos of the project worth reducing, and how many heavy ones are left alone (`live`, `hdr`)"""
+    try:
+        found, left = project_videos.candidates(db, folder_id)
+    except CatalogError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"videos": [asdict(c) for c in found], "left_alone": left}
+
+
+@router.get("/project/{folder_id}/videos/original/{sha256}")
+def project_video_original(folder_id: int, sha256: str, db: Session = Depends(get_db, scope="function")):
+    """The original, in the project, of a video being reviewed"""
+    try:
+        return FileResponse(project_videos.original_file(db, folder_id, sha256))
+    except CatalogError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+class ProjectReduceRequest(BaseModel):
+    folder_id: int
+    shas: Optional[list[str]] = None   # the chosen candidates (default: all of them)
+
+
+@router.post("/project/videos/reduce")
+def reduce_project_videos(request: ProjectReduceRequest):
+    """Make the reduced versions in the background; the project does not change until the user chooses"""
+    def run(task=None):
+        from database import SessionLocal
+        session = SessionLocal()
+        try:
+            return project_videos.reduce_videos(session, request.folder_id, request.shas, task)
+        finally:
+            session.close()
+
+    return {"task_id": task_queue.enqueue(f"Reducir vídeos del proyecto {request.folder_id}", run)}
+
+
+class ProjectDecideRequest(BaseModel):
+    folder_id: int
+    sha256: str
+    keep: str   # reduced | original | none
+
+
+@router.post("/project/videos/decide")
+def decide_project_video(request: ProjectDecideRequest, db: Session = Depends(get_db)):
+    """Apply the choice to the project at once; what is replaced or not wanted goes to `cancellate/`"""
+    try:
+        row = project_videos.decide(db, request.folder_id, request.sha256, request.keep)
+    except CatalogError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"sha256": row.original_sha256, "status": row.status}
 
 
 class RepairRequest(BaseModel):

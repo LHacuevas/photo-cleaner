@@ -155,6 +155,12 @@ export const catalogAPI = {
   acceptAllVideos: () => api.post('/catalog/videos/accept-all'),
   applyVideos: () => api.post('/catalog/videos/apply'),
   reencodeVideos: () => api.post('/catalog/videos/reencode'),
+  // The same for the videos of a project of the PC, before sending it: the choice is applied at once
+  projectVideos: (folderId) => api.get(`/catalog/project/${folderId}/videos`),
+  projectVideoCandidates: (folderId) => api.get(`/catalog/project/${folderId}/videos/candidates`),
+  reduceProjectVideos: (folderId, shas) => api.post('/catalog/project/videos/reduce', { folder_id: folderId, shas }),
+  decideProjectVideo: (folderId, sha256, keep) =>
+    api.post('/catalog/project/videos/decide', { folder_id: folderId, sha256, keep }),
   // Favorites: marks on the content, so they hold on every disk
   folderFiles: (volume, path, recursive = false) =>
     api.get('/catalog/folder/files', { params: { volume, path, recursive } }),
@@ -201,6 +207,7 @@ export const catalogImages = {
   thumb: (sha256) => `${API_BASE_URL}/catalog/thumb/${sha256}`,
   original: (volume, path) =>
     `${API_BASE_URL}/catalog/original?${new URLSearchParams({ volume, path }).toString()}`,
+  projectVideo: (folderId, sha256) => `${API_BASE_URL}/catalog/project/${folderId}/videos/original/${sha256}`,
   // The reduced version (on the PC) of the video whose content is `sha256`
   reducedVideo: (sha256) => `${API_BASE_URL}/catalog/videos/reduced/${sha256}`,
   // What was rescued (on the PC) of the damaged photo whose content is `sha256`

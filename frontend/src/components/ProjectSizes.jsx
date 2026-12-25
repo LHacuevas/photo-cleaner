@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { foldersAPI } from '../services/api';
 import { formatFileSize } from '../utils/format';
 
@@ -15,6 +16,7 @@ const KINDS = [
 // On a project's card: what each kind of file takes on the PC. Measured on its own, after the
 // card is shown, because the whole folder has to be listed.
 function ProjectSizes({ folderId }) {
+  const navigate = useNavigate();
   const [measured, setMeasured] = useState(null);
   const [failed, setFailed] = useState(false);
 
@@ -43,7 +45,22 @@ function ProjectSizes({ folderId }) {
         const { files, bytes } = measured.sizes[kind];
         return (
           <div key={kind} title={`${files.toLocaleString()} ${files === 1 ? 'archivo' : 'archivos'}`}>
-            <dt>{label}</dt>
+            <dt>
+              {label}
+              {kind === 'videos' && (
+                <button
+                  type="button"
+                  className="archive-chip project-reduce"
+                  title="Reducir los vídeos pesados antes de enviar el proyecto a los backups"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate(`/videos/${folderId}`);
+                  }}
+                >
+                  Reducir
+                </button>
+              )}
+            </dt>
             <dd>{bytes > 0 ? formatFileSize(bytes) : '0 B'}</dd>
           </div>
         );

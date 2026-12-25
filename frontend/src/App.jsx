@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import Home from './pages/Home';
 import Gallery from './pages/Gallery';
 import Compare from './pages/Compare';
+import ProjectVideos from './pages/ProjectVideos';
 import Archive from './pages/Archive';
 import ArchiveCompare from './pages/ArchiveCompare';
 import ArchiveVideos from './pages/ArchiveVideos';
@@ -30,6 +31,7 @@ function App() {
               <Route path="/" element={<Home />} />
               <Route path="/gallery/:folderId" element={<Gallery />} />
               <Route path="/compare/:folderId" element={<Compare />} />
+              <Route path="/videos/:folderId" element={<ProjectVideos />} />
               <Route path="/archive" element={<Archive />} />
               <Route path="/archive/compare" element={<ArchiveCompare />} />
               <Route path="/archive/videos" element={<ArchiveVideos />} />

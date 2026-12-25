@@ -53,6 +53,11 @@ TARGET_MBPS = ((3000, 10.0), (1900, 3.5), (1200, 2.0), (0, 1.0))
 WORTH = 1.5
 NOT_WORTH_RATIO = 0.8    # a result bigger than this share of the original is not offered
 QUALITY = 26             # QuickSync global_quality / x265 CRF: chosen by the user on a real video
+# Videos already in H.265 (only those of a project, see project_videos): at 26 those of an iPhone grew
+# (104 -> 134 MB); at 30 they take 30-60 % less and look the same (measured on real ones, SSIM 0.95-0.96)
+QUALITY_HEVC = 30
+HEVC_RATIO = 0.6         # what they are expected to end up in, more or less
+SLOW_MOTION = 100        # frames per second: above it, more bitrate is needed
 ENCODE_TIMEOUT = 3 * 3600
 PROBE_WORKERS = 8
 
@@ -84,7 +89,7 @@ def probe(path: Path) -> dict:
     try:
         output = subprocess.run(
             [_ffprobe(), '-v', 'error', '-select_streams', 'v:0', '-show_entries',
-             'stream=codec_name,width,height,nb_frames:format=duration', '-of', 'json', str(path)],
+             'stream=codec_name,width,height,nb_frames,pix_fmt,color_transfer:format=duration', '-of', 'json', str(path)],
             capture_output=True, text=True, timeout=120, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         ).stdout
         data = json.loads(output or '{}')
@@ -98,6 +103,8 @@ def probe(path: Path) -> dict:
         'height': stream.get('height') or 0,
         'frames': int(frames) if str(frames or '').isdigit() else None,
         'duration': float(data.get('format', {}).get('duration') or 0),
+        'pix_fmt': stream.get('pix_fmt'),
+        'transfer': stream.get('color_transfer'),
     }
 
 
@@ -115,6 +122,31 @@ class Candidate:
     mbps: float
     estimated_size: int
     disks: int            # on how many disks this video is
+    fps: int = 0
+
+
+@dataclass
+class Gain:
+    mbps: float
+    estimated_size: int
+    fps: int
+
+
+def worth_reducing(info: dict, size: int, codecs=REDUCIBLE_CODECS) -> Optional[Gain]:
+    """What reducing a video with this probe would give; None if its bitrate is not high for what it is"""
+    if info.get('codec') not in codecs or not info.get('duration'):
+        return None
+    mbps = size * 8 / info['duration'] / 1e6
+    fps = round((info.get('frames') or 0) / info['duration'])
+    target = target_mbps(info['width'], info['height'])
+    if fps > SLOW_MOTION:
+        target *= (fps / 30) ** 0.5
+    if mbps <= WORTH * target:
+        return None
+    estimated = min(size, int(target * 1e6 * info['duration'] / 8))
+    if info['codec'] == 'hevc':
+        estimated = max(estimated, int(HEVC_RATIO * size))
+    return Gain(round(mbps, 1), estimated, fps)
 
 
 def _root(db: Session, name: str) -> tuple[Volume, Path]:
@@ -156,15 +188,11 @@ def candidates(db: Session, name: str, folder: str = '') -> list[Candidate]:
     result = []
     for sha, (rel_path, size) in files.items():
         info = probes.get(sha) or {}
-        if info.get('codec') not in REDUCIBLE_CODECS or not info.get('duration'):
-            continue
-        mbps = size * 8 / info['duration'] / 1e6
-        target = target_mbps(info['width'], info['height'])
-        if mbps <= WORTH * target:
-            continue
-        estimated = min(size, int(target * 1e6 * info['duration'] / 8))
-        result.append(Candidate(rel_path, sha, size, info['codec'], info['width'], info['height'],
-                                round(info['duration'], 1), round(mbps, 1), estimated, disks.get(sha, 1)))
+        gain = worth_reducing(info, size)
+        if gain is not None:
+            result.append(Candidate(rel_path, sha, size, info['codec'], info['width'], info['height'],
+                                    round(info['duration'], 1), gain.mbps, gain.estimated_size, disks.get(sha, 1),
+                                    gain.fps))
     result.sort(key=lambda c: c.size - c.estimated_size, reverse=True)
     return result
 
@@ -178,20 +206,20 @@ KEYFRAME_EVERY = 60
 MADE_WITH = f" g{KEYFRAME_EVERY}"
 
 
-def _encoders() -> list:
+def _encoders(quality: int) -> list:
     common = ['-g', str(KEYFRAME_EVERY), '-tag:v', 'hvc1']
     return [
-        ('hevc_qsv', ['-vf', 'format=nv12', '-c:v', 'hevc_qsv', '-global_quality', str(QUALITY),
+        ('hevc_qsv', ['-vf', 'format=nv12', '-c:v', 'hevc_qsv', '-global_quality', str(quality),
                       '-preset', 'slow', *common]),
-        ('libx265', ['-pix_fmt', 'yuv420p', '-c:v', 'libx265', '-crf', str(QUALITY), '-preset', 'medium',
+        ('libx265', ['-pix_fmt', 'yuv420p', '-c:v', 'libx265', '-crf', str(quality), '-preset', 'medium',
                      '-x265-params', 'log-level=error', *common]),
     ]
 
 
-def _encode(source: Path, output: Path, muxer: str) -> str:
+def _encode(source: Path, output: Path, muxer: str, quality: int = QUALITY) -> str:
     """Encode to H.265, keeping date, GPS and orientation. Returns the encoder that worked."""
     errors = []
-    for encoder, video_args in _encoders():
+    for encoder, video_args in _encoders(quality):
         for audio_args in (['-c:a', 'copy'], ['-c:a', 'aac', '-b:a', '128k']):
             command = [ImageProcessor.get_ffmpeg_path(), '-nostdin', '-loglevel', 'error', '-y', '-i', str(source),
                        '-map', '0:v:0', '-map', '0:a?', '-map_metadata', '0',
@@ -223,6 +251,55 @@ def _check(original: dict, output: Path):
             raise ReduceError(f"tiene {reduced['frames']} fotogramas y el original {original['frames']}")
 
 
+def _make_reduced(db: Session, chosen: list, root: Path, task=None, volume: Optional[str] = None,
+                  folder_id: Optional[int] = None) -> dict:
+    """Encode these candidates, read from a disk (`volume`) or a project of the PC (`folder_id`)"""
+    WORK_DIR.mkdir(parents=True, exist_ok=True)
+    total, done = sum(c.size for c in chosen), 0
+    counts = {PENDING: 0, NOT_WORTH: 0, FAILED: 0, 'saved_bytes': 0, 'cancelled': False}
+    for candidate in chosen:
+        if task is not None and task.is_cancelled:
+            counts['cancelled'] = True
+            break
+        row = (db.query(VideoReduction).filter(VideoReduction.original_sha256 == candidate.sha256).first()
+               or VideoReduction(original_sha256=candidate.sha256))
+        row.volume, row.folder_id = volume, folder_id
+        row.rel_path, row.original_size = candidate.rel_path, candidate.size
+        row.duration, row.width, row.height, row.codec = (candidate.duration, candidate.width,
+                                                          candidate.height, candidate.codec)
+        row.error, row.reduced_sha256, row.reduced_size, row.created_at = None, None, None, utcnow()
+        db.add(row)
+        source, output = root / candidate.rel_path, work_file(row)
+        temp = output.with_name(f"{output.stem}.tmp{output.suffix}")
+        try:
+            quality = QUALITY_HEVC if candidate.codec == 'hevc' else QUALITY
+            row.encoder = _encode(source, temp, REDUCIBLE[output.suffix], quality) + MADE_WITH
+            _check(_probes.get(candidate.sha256) or probe(source), temp)
+            os.replace(temp, output)
+            row.reduced_size = output.stat().st_size
+            if row.reduced_size > NOT_WORTH_RATIO * candidate.size:
+                row.status = NOT_WORTH
+                output.unlink()
+            else:
+                row.status = PENDING
+                row.reduced_sha256 = sha256_file(output)
+                counts['saved_bytes'] += candidate.size - row.reduced_size
+                video_thumbnail(output, row.reduced_sha256)
+                if not thumb_path(candidate.sha256).exists():
+                    video_thumbnail(source, candidate.sha256)
+        except (ReduceError, OSError) as e:
+            row.status, row.error = FAILED, str(e)[:1000]
+            logger.warning("No se ha podido reducir %s: %s", candidate.rel_path, e)
+        finally:
+            temp.unlink(missing_ok=True)
+        counts[row.status] += 1
+        db.commit()
+        done += candidate.size
+        if task is not None:
+            task.set_progress(done, total)
+    return counts
+
+
 def reduce_videos(db: Session, name: str, folder: str = '', shas: Optional[list] = None, task=None) -> dict:
     """Make the reduced version of the candidates of a folder (or of the chosen ones), to be reviewed"""
     if not _reduce_lock.acquire(blocking=False):
@@ -230,48 +307,7 @@ def reduce_videos(db: Session, name: str, folder: str = '', shas: Optional[list]
     try:
         volume, root = _root(db, name)
         chosen = [c for c in candidates(db, name, folder) if shas is None or c.sha256 in set(shas)]
-        WORK_DIR.mkdir(parents=True, exist_ok=True)
-        total, done = sum(c.size for c in chosen), 0
-        counts = {PENDING: 0, NOT_WORTH: 0, FAILED: 0, 'saved_bytes': 0, 'cancelled': False}
-        for candidate in chosen:
-            if task is not None and task.is_cancelled:
-                counts['cancelled'] = True
-                break
-            row = (db.query(VideoReduction).filter(VideoReduction.original_sha256 == candidate.sha256).first()
-                   or VideoReduction(original_sha256=candidate.sha256))
-            row.volume, row.rel_path, row.original_size = volume.name, candidate.rel_path, candidate.size
-            row.duration, row.width, row.height, row.codec = (candidate.duration, candidate.width,
-                                                              candidate.height, candidate.codec)
-            row.error, row.reduced_sha256, row.reduced_size, row.created_at = None, None, None, utcnow()
-            db.add(row)
-            source, output = root / candidate.rel_path, work_file(row)
-            temp = output.with_name(f"{output.stem}.tmp{output.suffix}")
-            try:
-                row.encoder = _encode(source, temp, REDUCIBLE[output.suffix]) + MADE_WITH
-                _check(_probes.get(candidate.sha256) or probe(source), temp)
-                os.replace(temp, output)
-                row.reduced_size = output.stat().st_size
-                if row.reduced_size > NOT_WORTH_RATIO * candidate.size:
-                    row.status = NOT_WORTH
-                    output.unlink()
-                else:
-                    row.status = PENDING
-                    row.reduced_sha256 = sha256_file(output)
-                    counts['saved_bytes'] += candidate.size - row.reduced_size
-                    video_thumbnail(output, row.reduced_sha256)
-                    if not thumb_path(candidate.sha256).exists():
-                        video_thumbnail(source, candidate.sha256)
-            except (ReduceError, OSError) as e:
-                row.status, row.error = FAILED, str(e)[:1000]
-                logger.warning("No se ha podido reducir %s: %s", candidate.rel_path, e)
-            finally:
-                temp.unlink(missing_ok=True)
-            counts[row.status] += 1
-            db.commit()
-            done += candidate.size
-            if task is not None:
-                task.set_progress(done, total)
-        return counts
+        return _make_reduced(db, chosen, root, task, volume=volume.name)
     finally:
         _reduce_lock.release()
 
@@ -286,7 +322,8 @@ def reencode(db: Session, task=None) -> dict:
         raise CatalogError("Ya se están reduciendo vídeos: espera a que termine")
     try:
         roots = connected_roots(refresh=True)
-        rows = [row for row in db.query(VideoReduction).filter(VideoReduction.status.in_((PENDING, ACCEPTED)))
+        rows = [row for row in db.query(VideoReduction).filter(VideoReduction.status.in_((PENDING, ACCEPTED)),
+                                                               VideoReduction.folder_id.is_(None))
                 .order_by(VideoReduction.original_size.desc())
                 if not (row.encoder or '').endswith(MADE_WITH) and not _applied_somewhere(db, row)]
         counts = {'redone': 0, 'not_connected': 0, 'failed': 0, 'cancelled': False}
@@ -358,7 +395,7 @@ def _in_trash(db: Session, row: VideoReduction) -> bool:
 
 
 def accept_all_pending(db: Session) -> int:
-    rows = db.query(VideoReduction).filter(VideoReduction.status == PENDING).all()
+    rows = db.query(VideoReduction).filter(VideoReduction.status == PENDING, VideoReduction.folder_id.is_(None)).all()
     for row in rows:
         row.status, row.decided_at = ACCEPTED, utcnow()
     db.commit()
@@ -438,6 +475,8 @@ def overview(db: Session) -> dict:
                 .group_by(Volume.name)}
 
     aside, trash = set_aside_in(ASIDE_ORIGINALS), set_aside_in(ASIDE_TRASH)
+    # Those of a project of the PC are put on the disks that had the original too, but reviewed in the project
+    rows = [row for row in rows if row.folder_id is None]
     counts = {}
     for row in rows:
         counts[row.status] = counts.get(row.status, 0) + 1

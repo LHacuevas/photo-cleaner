@@ -268,6 +268,7 @@ class VideoReduction(Base):
     reduced_sha256 = Column(String, index=True)
     status = Column(String, nullable=False, index=True)  # pending | accepted | rejected | not_worth | failed
     volume = Column(String)  # where the original was read from (a disk name, as text)
+    folder_id = Column(Integer)  # or the project of the PC (rel_path is then inside it): see utils/project_videos.py
     rel_path = Column(String)
     original_size = Column(BigInteger)
     reduced_size = Column(BigInteger)

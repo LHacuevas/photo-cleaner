@@ -5,6 +5,7 @@ import {
   Bookmark,
   FileImage,
   FlipHorizontal2,
+  Film,
   HardDriveUpload,
   Loader,
   Map as MapIcon,
@@ -746,6 +747,15 @@ function Gallery() {
           >
             <MapIcon size={20} />
             Mapa
+          </button>
+
+          <button
+            className="btn btn-primary"
+            onClick={() => navigate(`/videos/${folderId}`)}
+            title="Reducir los vídeos pesados del proyecto antes de enviarlo a los backups"
+          >
+            <Film size={20} />
+            Vídeos
           </button>
 
           <button

@@ -125,6 +125,7 @@ La galería muestra una foto grande, una barra de botones arriba y, abajo, una t
 | **Generar miniaturas** | Genera las miniaturas que falten (solo aparece mientras a alguna foto le falte la miniatura) |
 | **Buscar duplicados** | Abre la revisión de duplicados (ver sección 4) |
 | **Mapa** | Abre el mapa de fotos centrado en la foto actual si tiene GPS (ver sección 5); tecla `M` |
+| **Vídeos** | Reduce los vídeos pesados del proyecto antes de enviarlo (ver «Reducir los vídeos de un proyecto» en la sección 8) |
 | **Enviar a los backups** | Copia el proyecto a los discos de backup (ver «Enviar un proyecto a los backups» en la sección 8) |
 | **Favoritas** | Muestra solo las favoritas (el botón queda resaltado con borde ámbar); otra pulsación vuelve a mostrar todas |
 | Estrella (**Favorita (F)**) | Marca o desmarca la foto como favorita |
@@ -443,7 +444,7 @@ Los vídeos del móvil se graban con mucha tasa de bits: un vídeo de 47 s en 10
 - El catálogo trata el reducido como **el mismo vídeo** que el original: «Comparar discos» y la cobertura no los ven como diferencias. **Copiar** no copia un original cuyo reducido ya has elegido (pon antes el reducido) y, una vez puesto, copia el reducido.
 - **El espacio se libera al borrar `_originales_reemplazados\` y `_papelera\`**, a mano, cuando el reducido esté en todos los discos (y estés seguro de lo que hay en la papelera). Las dos carpetas no cuentan en las comparaciones.
 - Lo mejor es reducir **antes de sincronizar** (cuando el vídeo solo está en un disco) o con **los dos discos conectados**, para que todos queden iguales de una vez.
-- Para un proyecto del PC: catalógalo (`catalog.py escanear` de esa carpeta, con rol `trabajo`) y redúcelo aquí antes de pasarlo a los backups.
+- Para un proyecto del PC, hazlo desde el propio proyecto, antes de enviarlo (ver «Reducir los vídeos de un proyecto»).
 
 Presta especial atención a:
 
@@ -468,6 +469,22 @@ REM solo algunos discos, o también los archivos que no son fotos ni vídeos:
 - **Los archivos vacíos y las fotos que no se abren no cuentan como fotos:** copiarlas a otro disco solo extendería el daño. Van al final del CSV como «recuperar», con una pista de si otro disco tiene un archivo bueno con el mismo nombre.
 - **Si el escaneo de algún disco no ha terminado, `cobertura` te avisa:** lo que aún no se ha leído cuenta como que falta.
 - Lo apartado en `_versiones_reducidas\`, `_dañados\`, `_originales_reemplazados\` y `_papelera\` no cuenta.
+
+### Reducir los vídeos de un proyecto (antes de enviarlo)
+
+Así a los discos llegan ya los vídeos reducidos. Se abre con **Reducir**, junto a «Vídeos» en la tarjeta del proyecto, con **Vídeos** en la galería o desde el aviso de la ventana **Enviar a los backups**.
+
+1. **Vídeos pesados del proyecto**: salen solos, con lo que ocuparían. Desmarca los que no quieras y pulsa **Reducir**. El proyecto no cambia todavía.
+2. **Elegir**: original y reducido lado a lado, como en «Reducir vídeos». Lo que eliges **se aplica al momento** en la carpeta del proyecto:
+   - **Quedarme el reducido**: ocupa el sitio del original, con el mismo nombre y fechas. El original pasa a `cancellate\_originales_reemplazados\`, dentro del proyecto.
+   - **Quedarme el original**: no cambia nada, y no se vuelve a ofrecer.
+   - **Borrar los dos**: el original pasa a `cancellate\` y no se envía.
+3. **Enviar a los backups**: van los reducidos.
+
+- **No se borra ningún original.** El espacio del PC se libera cuando borres a mano `cancellate\_originales_reemplazados\`. No borres `cancellate\` entera: ahí están también tus fotos descartadas.
+- **También se ofrecen los que ya están en H.265**, como los del iPhone, si pesan mucho. Ahorran menos (entre un 30 y un 60 %), y los que apenas bajan se dejan como están.
+- **No se ofrecen** los vídeos de las Live Photos, que van unidos a su foto, ni los HDR de 10 bits, que perderían color.
+- **Si algún disco ya tenía el original**, el proyecto cuenta como enviado y no se copia otra vez. Para cambiarlo también allí, usa el paso 3 de «Reducir vídeos» en Catálogo del archivo.
 
 ### Enviar un proyecto a los backups (botón «Enviar a los backups»)
 

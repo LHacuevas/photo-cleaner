@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, HardDriveUpload, Trash2, X } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { CheckCircle2, Film, HardDriveUpload, Trash2, X } from 'lucide-react';
 import { apiErrorMessage, catalogAPI } from '../services/api';
 import useBackgroundTask from '../hooks/useBackgroundTask';
 import { diskState, projectState } from '../utils/backupState';
 import { formatFileSize } from '../utils/format';
+import { isWhatsApp } from '../utils/videos';
 import { CopyOutcome, DiskState, fitsOn } from './CatalogCopyDialog';
 import './CatalogDialogs.css';
 
@@ -135,6 +137,52 @@ function DiskPlan({ plan }) {
         <li key={reason} className="archive-muted">No se copian: {count.toLocaleString()} — {reason}</li>
       ))}
     </ul>
+  );
+}
+
+// Heavy videos, or reduced ones still to choose: once sent, the disks would have the big ones
+function HeavyVideosNotice({ folderId, onClose }) {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [videos, setVideos] = useState(null);
+
+  useEffect(() => {
+    let current = true;
+    Promise.all([catalogAPI.projectVideos(folderId), catalogAPI.projectVideoCandidates(folderId)])
+      .then(([overview, candidates]) => current && setVideos({
+        pending: overview.data.pending.length,
+        heavy: candidates.data.videos.filter((v) => !isWhatsApp(v.rel_path)),
+      }))
+      .catch(() => {});   // only a suggestion: the project can be sent all the same
+    return () => {
+      current = false;
+    };
+  }, [folderId]);
+
+  if (!videos || (videos.pending === 0 && videos.heavy.length === 0)) {
+    return null;
+  }
+  const saves = videos.heavy.reduce((sum, v) => sum + v.size - v.estimated_size, 0);
+  const page = `/videos/${folderId}`;
+  return (
+    <div className="dialog-plan dialog-state-partial">
+      <div className="dialog-plan-head"><strong>Antes de enviarlo: los vídeos</strong></div>
+      <ul>
+        {videos.pending > 0 && (
+          <li>{videos.pending.toLocaleString()} ya reducidos esperan a que elijas; si lo envías ahora, irán los originales</li>
+        )}
+        {videos.heavy.length > 0 && (
+          <li>{videos.heavy.length.toLocaleString()} son pesados: reducidos, ahorrarías unos {size(saves)} en cada disco</li>
+        )}
+      </ul>
+      <button
+        type="button"
+        className="btn btn-secondary dialog-discard"
+        onClick={() => (pathname === page ? onClose() : navigate(page))}
+      >
+        <Film size={16} /> {videos.heavy.length > 0 ? 'Reducir los vídeos' : 'Elegir los vídeos'}
+      </button>
+    </div>
   );
 }
 
@@ -280,6 +328,7 @@ function ProjectBackupDialog({ folderId, name, onClose }) {
             al enviar, en los discos no se sobrescribe ni se borra nada, y en el PC no cambia nada.
           </p>
 
+          {!started && <HeavyVideosNotice folderId={folderId} onClose={onClose} />}
           {volumes?.length === 0 && (
             <p className="dialog-warn-text">Todavía no hay ningún disco de backup catalogado: escanea uno antes (en «Catálogo del archivo»).</p>
           )}

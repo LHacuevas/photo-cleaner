@@ -316,7 +316,10 @@ Limpieza del archivo antiguo (después del paso 2, con los tres discos completos
          reducido en su sitio; el catálogo guarda «el sha original fue sustituido por este» para que la comparación los
          trate como el mismo vídeo y para aplicarlo después en los discos que no estaban conectados.
       5. Vaciar `_originales_reemplazados/` a mano cuando el reducido esté en todos los discos.
-      6. Flujo del PC: el mismo paso para los vídeos de un proyecto antes de pasarlo a los backups.
+      6. Flujo del PC: el mismo paso para los vídeos de un proyecto antes de pasarlo a los backups. **Hecho el
+         2026-12-25** (pantalla `/videos/:id`, `utils/project_videos.py`, migración 0012): la elección se aplica al
+         momento y el original va a `cancellate/_originales_reemplazados/`. Incluye H.265 de 8 bits (iPhone) con calidad 30:
+         con 26 engordaban (104 → 134 MB). Fuera: Live Photos y HDR de 10 bits.
 
 ## Ideas a más largo plazo (backlog del antiguo TODO.md)
 
