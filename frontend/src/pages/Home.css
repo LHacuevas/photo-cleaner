@@ -107,6 +107,28 @@
   font-weight: 600;
 }
 
+.project-hide {
+  display: flex;
+  margin-left: auto;
+  padding: 0.35rem;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.project-hide svg {
+  color: #999;
+}
+
+.project-hide:hover {
+  background: #333;
+}
+
+.project-hide:hover svg {
+  color: #fff;
+}
+
 .project-stats {
   display: flex;
   flex-direction: column;

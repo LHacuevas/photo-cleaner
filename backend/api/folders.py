@@ -255,6 +255,7 @@ def scan_folder(folder: FolderCreate, db: Session = Depends(get_db)):
         db.add_all(new_photos)
         folder_obj.last_scanned = utcnow()
         folder_obj.recursive = bool(folder_obj.recursive or folder.recursive)
+        folder_obj.hidden = False
         db.commit()
 
         # Groups proposed before this scan may reference removed photos or miss new ones
@@ -358,16 +359,32 @@ def get_folder_sizes(folder_id: int, db: Session = Depends(get_db)):
     root = Path(folder.path)
     if not root.is_dir():
         return {"available": False, "sizes": None, "total": None}
-    others = frozenset(os.path.normcase(path) for (path,) in db.query(Folder.path).filter(Folder.id != folder_id))
+    # A project off the list has no card of its own: it is counted here
+    others = frozenset(os.path.normcase(path) for (path,) in db.query(Folder.path)
+                       .filter(Folder.id != folder_id, Folder.hidden.is_(False)))
     sizes = project_sizes(root, others)
     return {"available": True, "sizes": sizes, "total": sum(kind["bytes"] for kind in sizes.values())}
 
 
+@router.post("/hide/{folder_id}")
+def hide_folder(folder_id: int, db: Session = Depends(get_db)):
+    """
+    Take a project off the list. No file is touched and its favorites and discards are kept:
+    scanning the folder again brings it back as it was.
+    """
+    folder = db.get(Folder, folder_id)
+    if folder is None:
+        raise HTTPException(status_code=404, detail="No se encuentra la carpeta")
+    folder.hidden = True
+    db.commit()
+    return {"folder_id": folder_id, "hidden": True}
+
+
 @router.get("/list")
 def list_folders(db: Session = Depends(get_db)):
-    """List all folders in database"""
+    """List the projects, but those the user took off the list"""
     try:
-        folders = db.query(Folder).all()
+        folders = db.query(Folder).filter(Folder.hidden.is_(False)).all()
         backups = last_checks(db)
         
         result = []

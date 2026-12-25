@@ -275,8 +275,8 @@ function ProjectBackupDialog({ folderId, name, onClose }) {
 
         <div className="dialog-body">
           <p className="archive-muted">
-            Cada disco recibe las fotos, vídeos y demás archivos del proyecto que aún no tiene en ninguna carpeta. Las
-            fotos descartadas no se envían. Cada copia se relee, se comprueba y se anota en el catálogo del archivo;
+            Cada disco recibe las fotos originales, los vídeos y los demás archivos del proyecto que aún no tiene en
+            ninguna carpeta. No se envían las miniaturas, las versiones web ni las fotos descartadas. Cada copia se relee, se comprueba y se anota en el catálogo del archivo;
             al enviar, en los discos no se sobrescribe ni se borra nada, y en el PC no cambia nada.
           </p>
 

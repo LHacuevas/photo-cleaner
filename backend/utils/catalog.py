@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import uuid as uuid_lib
 from time import monotonic
 from collections import Counter
@@ -58,7 +59,8 @@ APP_DERIVED_DIRS = {'thumbs', 'web'}
 
 ROLES = ('trabajo', 'backup', 'archivo')
 HASH_CHUNK = 1024 * 1024
-COMMIT_EVERY = 100
+COMMIT_EVERY = 100          # files read, or seconds, between two savings of a scan
+COMMIT_SECONDS = 5
 DEFAULT_WORKERS = min(8, os.cpu_count() or 4)
 
 THUMBS_DIR = CATALOG_CACHE_DIR / 'thumbs'
@@ -634,20 +636,29 @@ def scan(db: Session, path: Path, name: Optional[str] = None, role: Optional[str
     if progress:
         progress(0, len(pending), 0, total_bytes, result)
 
+    unsaved, saved_at = [], time.monotonic()
+
+    def save():
+        # The first write locks the database for the app until the commit: files are read before, never between
+        for read, data in unsaved:
+            _record(db, volume, existing.get(read.rel_path), read, data, seen_at, asset_cache, result, reduced)
+        db.commit()
+        unsaved.clear()
+
     # Not a `with` block: on Ctrl+C the queued files must be dropped, not read to the end
     pool = ThreadPoolExecutor(max_workers=max(1, workers))
     try:
         futures = {pool.submit(analyze_file, entry): entry for entry in pending}
         for done, future in enumerate(as_completed(futures), start=1):
             entry = futures[future]
-            _record(db, volume, existing.get(entry.rel_path), entry, future.result(), seen_at, asset_cache, result,
-                    reduced)
+            unsaved.append((entry, future.result()))
             result.bytes_hashed += entry.size
-            if done % COMMIT_EVERY == 0:
-                db.commit()
+            if len(unsaved) >= COMMIT_EVERY or time.monotonic() - saved_at >= COMMIT_SECONDS:
+                save()
+                saved_at = time.monotonic()
             if progress:  # every file: the progress line decides how often to redraw
                 progress(done, len(pending), result.bytes_hashed, total_bytes, result)
-        db.commit()
+        save()
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 

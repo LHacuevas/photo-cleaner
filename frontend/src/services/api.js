@@ -14,6 +14,8 @@ export const foldersAPI = {
   scan: (path, recursive = false) => api.post('/folders/scan', { path, recursive }),
   getStats: (folderId) => api.get(`/folders/stats/${folderId}`),
   list: () => api.get('/folders/list'),
+  // Take a project off the list; scanning its folder again brings it back with its marks
+  hide: (folderId) => api.post(`/folders/hide/${folderId}`),
   // Photos copied into its folder since the last scan, and the scan that adds them
   newPhotos: (folderId) => api.get(`/folders/new-photos/${folderId}`),
   rescan: (folderId) => api.post(`/folders/rescan/${folderId}`),

@@ -25,6 +25,12 @@ cd C:\dev\photo-cleaner
 
 El script no pide ningún dato: prepara el entorno y arranca la aplicación. La primera vez tarda unos minutos porque instala las dependencias. Después se abren dos ventanas, **Photo Cleaner Backend** y **Photo Cleaner Frontend**, que deben quedarse abiertas mientras uses la aplicación, y el navegador en <http://localhost:3000>. La ventana de `start.bat` ya se puede cerrar.
 
+Si quieres abrirla desde el escritorio, con su icono, crea un acceso directo (solo hace falta una vez):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\create-shortcut.ps1
+```
+
 Para comprobar que todo está bien, abre <http://127.0.0.1:8000/api/health>. Debe responder `"database": "connected"` y `"ffmpeg": "available"`.
 
 ## 3. Primer uso

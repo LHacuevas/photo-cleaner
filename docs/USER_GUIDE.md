@@ -478,7 +478,7 @@ Cuando has terminado de revisar una carpeta del PC (descartes, duplicados, favor
 3. **Carpeta en este disco** es la carpeta de destino. Propone donde el proyecto ya esté en ese disco o, si no está, una carpeta con su nombre dentro de la carpeta principal del disco. Puedes cambiarla; después pulsa **Volver a comprobar**.
 4. **Enviar**. **Parar tras el archivo actual** la para; si vuelves a enviar, sigue con lo que falta.
 
-- **Se copia todo lo del proyecto**, también los vídeos, menos las fotos descartadas y las carpetas de trabajo (`thumbs/`, `web/`, `preferite/`, `cancellate/`). Los archivos vacíos no se copian, y uno repetido dentro del proyecto se copia una vez.
+- **Se copia todo lo del proyecto**, con las fotos originales a tamaño completo y también los vídeos, menos las fotos descartadas y las carpetas de trabajo (`thumbs/`, `web/`, `preferite/`, `cancellate/`). Los archivos vacíos no se copian, y uno repetido dentro del proyecto se copia una vez.
 - **Nunca sobrescribe ni borra** nada, ni en los discos ni en el PC. Si el nombre está ocupado por otro archivo, el nuevo se llama «nombre (2)». Cada copia se relee y se comprueba.
 - **No hace falta catalogar después**: cada copia queda apuntada en el catálogo al hacerse.
 - **Las favoritas del proyecto** pasan a ser favoritas del archivo.
@@ -661,7 +661,7 @@ El formato no admite giro sin pérdida (WebP con pérdida, GIF animado, HEIC, RA
 - Puerto 8000 (backend): pon otro puerto en `backend/.env`, por ejemplo `PHOTO_CLEANER_PORT=8001`. Como la interfaz busca el backend en el 8000, crea también el archivo `frontend/.env` con `VITE_API_URL=http://127.0.0.1:8001/api`, y vuelve a arrancar con `start.bat`.
 
 **¿Cómo quito un proyecto de «Proyectos recientes»?**
-Desde la interfaz no se puede. La lista es solo un acceso rápido; no afecta a tus fotos.
+Con la **X** de su tarjeta. Solo sale de la lista: no se borra ningún archivo, ni del PC ni de los discos de backup. Para recuperarlo, con sus favoritas y descartes, vuelve a escanear la misma carpeta. Mientras esté fuera de la lista, **Comprobar los backups** no lo mira; si está dentro de la carpeta de otro proyecto, sus archivos se cuentan y se envían con ese otro.
 
 **Aparece «Algo ha ido mal» o un error inesperado.**
 Pulsa **Recargar** o **Volver al inicio**, o recarga la página con `F5`. Si el problema sigue, mira la ventana **Photo Cleaner Backend**: ahí aparecen los errores del servidor.

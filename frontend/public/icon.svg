@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#231f38"/><stop offset="1" stop-color="#0d0b16"/></linearGradient></defs>
+  <rect width="512" height="512" rx="116" fill="url(#g)"/>
+  <path d="M332.6 191.7L455.0 236.3A200 200 0 0 1 372.6 418.5Z" fill="#de4ba6" stroke="#14121f" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M350.0 290.2L372.6 418.5A200 200 0 0 1 173.6 438.2Z" fill="#e04ba5" stroke="#14121f" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M273.4 354.5L173.6 438.2A200 200 0 0 1 57.0 275.7Z" fill="#8d5cf4" stroke="#14121f" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M179.4 320.3L57.0 275.7A200 200 0 0 1 139.4 93.5Z" fill="#467df6" stroke="#14121f" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M162.0 221.8L139.4 93.5A200 200 0 0 1 338.4 73.8Z" fill="#457df6" stroke="#14121f" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M238.6 157.5L338.4 73.8A200 200 0 0 1 455.0 236.3Z" fill="#8a5df6" stroke="#14121f" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M256 176Q266.4 245.6 336 256Q266.4 266.4 256 336Q245.6 266.4 176 256Q245.6 245.6 256 176Z" fill="#fff"/>
+</svg>

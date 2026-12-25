@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bookmark, Folder, FolderOpen, HardDrive, HardDriveUpload, Image, RefreshCw, Star, Trash2, Loader } from 'lucide-react';
+import { Bookmark, Folder, FolderOpen, HardDrive, HardDriveUpload, Image, RefreshCw, Star, Trash2, Loader, X } from 'lucide-react';
 import { apiErrorMessage, catalogAPI, foldersAPI } from '../services/api';
 import { useToast } from '../components/Toast';
 import FolderBrowser from '../components/FolderBrowser';
@@ -105,6 +105,21 @@ function Home() {
     }
   };
 
+  const handleHideFolder = async (folder) => {
+    if (!window.confirm(`¿Quitar «${folder.name}» de la lista de proyectos?\n\n`
+      + 'No se borra ningún archivo, ni del PC ni de los discos de backup. '
+      + 'Si vuelves a escanear la carpeta, el proyecto reaparece con sus favoritas y descartes.')) {
+      return;
+    }
+    try {
+      await foldersAPI.hide(folder.id);
+      toast.success(`«${folder.name}» ya no está en la lista\nPara recuperarlo, escanea otra vez ${folder.path}`);
+      refreshFolders();
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'No se ha podido quitar el proyecto de la lista'));
+    }
+  };
+
   const handleOpenFolder = (folderId) => {
     navigate(`/gallery/${folderId}`);
   };
@@ -112,7 +127,10 @@ function Home() {
   return (
     <div className="home-page">
       <div className="header">
-        <h1>📸 Photo Cleaner</h1>
+        <h1 className="app-title">
+          <img src="/icon.svg" alt="" width="40" height="40" />
+          Photo Cleaner
+        </h1>
         <div className="header-stats">
           <span>{folders.length} proyectos</span>
           <button type="button" className="btn btn-secondary" onClick={() => navigate('/archive')}>
@@ -230,6 +248,18 @@ function Home() {
                   <div className="project-header">
                     <Folder size={32} />
                     <h4>{folder.name}</h4>
+                    <button
+                      type="button"
+                      className="project-hide"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleHideFolder(folder);
+                      }}
+                      title="Quitar de la lista (no borra ningún archivo)"
+                      aria-label={`Quitar «${folder.name}» de la lista`}
+                    >
+                      <X size={18} />
+                    </button>
                   </div>
                   <div className="project-stats">
                     <div className="stat">

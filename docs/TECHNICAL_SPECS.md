@@ -89,6 +89,7 @@ Las fechas se guardan como `datetime` UTC *naive* (`utcnow()`).
 | `created_at` | DateTime | |
 | `last_scanned` | DateTime | Se actualiza en cada escaneo. |
 | `recursive` | Boolean | Se ha escaneado alguna vez con subcarpetas. `NULL` en los proyectos anteriores a la columna: se deduce de si tienen fotos en subcarpetas. |
+| `hidden` | Boolean | Quitado de la lista por el usuario. Conserva sus fotos y marcas; escanear la carpeta lo devuelve a la lista. |
 
 ### 3.2 `photos`
 
@@ -110,7 +111,7 @@ Las fechas se guardan como `datetime` UTC *naive* (`utcnow()`).
 
 ### 3.4 Motor, pragmas y sesiones
 
-- `create_engine(DATABASE_URL, connect_args={"check_same_thread": False})`. En cada conexión se ejecutan `PRAGMA journal_mode=WAL`, para que la galería lea mientras las tareas escriben, y `PRAGMA busy_timeout=5000`, para esperar hasta 5 s en lugar de fallar con un bloqueo.
+- `create_engine(DATABASE_URL, connect_args={"check_same_thread": False})`. En cada conexión se ejecutan `PRAGMA journal_mode=WAL`, para que la galería lea mientras las tareas escriben, y `PRAGMA busy_timeout=30000`, para esperar hasta 30 s en lugar de fallar con un bloqueo. Una tarea no debe hacer nada lento (leer fotos, por ejemplo) entre su primera escritura y el `commit`: mientras tanto bloquea a las demás.
 - `SessionLocal = sessionmaker(autoflush=False)`. Los endpoints usan la dependencia `get_db()`; las tareas en segundo plano abren su propia sesión.
 - En cada conexión se registra la función SQL `distance_km(lat1, lon1, lat2, lon2)` (haversine, radio terrestre 6371 km; `NULL` si falta algún valor). La misma función está disponible en Python como `database.distance_km`.
 
@@ -259,6 +260,7 @@ Base `http://127.0.0.1:8000`. Todas las respuestas son JSON salvo `GET /api/phot
 | Método | Ruta | Parámetros / cuerpo | Respuesta | Códigos |
 | --- | --- | --- | --- | --- |
 | POST | `/scan` | `{path: str, recursive: bool = false}` | `{folder_id, name, path, total_photos, new_photos, removed_photos, subfolders_created, analysis_task_id}` (`analysis_task_id` es `null` si no hay nada que analizar). Antes se limpia la ruta: espacios y comillas («Copiar como ruta»), `~` y `%VARIABLES%` | 400 si la ruta no es absoluta o la carpeta no existe |
+| POST | `/hide/{folder_id}` | — | `{folder_id, hidden}`. Quita el proyecto de la lista sin tocar archivos ni marcas; `/scan` lo devuelve | 404 si no existe |
 | GET | `/browse` | `path` (opcional) | Selector de carpetas del frontend. Sin `path`: `{path: null, parent: null, roots: [{name, path}], folders: [], image_count: 0}`, con Pictures, OneDrive Pictures, Desktop y Home (si existen) y las unidades. Con `path`: `{path, parent, roots: [], folders: [{name, path}], image_count}`; `folders` son las subcarpetas visibles (sin ocultas o de sistema, ni las que empiezan por `.`/`$`, ni las de trabajo), ordenadas sin distinguir mayúsculas; `parent` es `null` en la raíz de una unidad; `image_count` cuenta las imágenes directas | 400 si la ruta no es absoluta o no existe; 403 sin permiso |
 | GET | `/stats/{folder_id}` | — | `{id, name, path, total_photos, favorites_count, deleted_count, thumbs_count, web_count, has_thumbs, has_web}`, contado al vuelo sobre las fotos **no borradas** (salvo `deleted_count`); `has_thumbs = thumbs_count == total_photos` | 404 |
 | GET | `/new-photos/{folder_id}` | — | `{available, new_photos}`: cuántas fotos añadiría escanear otra vez el proyecto | 404 |

@@ -410,26 +410,31 @@ def _generate_variants(db: Session, folder_id: int, variant: str, mode: str = 'w
     with ThreadPoolExecutor(max_workers=GENERATION_WORKERS) as pool:
         futures = {pool.submit(generate, source, target): photo for photo, source, target in jobs}
 
-        for done, future in enumerate(as_completed(futures), 1):
-            photo = futures[future]
-            if future.result():
-                if variant == "thumb":
-                    photo.has_thumb = True
+        try:
+            for done, future in enumerate(as_completed(futures), 1):
+                photo = futures[future]
+                if future.result():
+                    if variant == "thumb":
+                        photo.has_thumb = True
+                    else:
+                        photo.has_web = True
+                    success_count += 1
                 else:
-                    photo.has_web = True
-                success_count += 1
-            else:
-                error_count += 1
+                    error_count += 1
 
-            if done % 50 == 0:
-                db.commit()
-                logger.info(f"Progreso: {done}/{len(jobs)} ({success_count} bien, {error_count} errores)")
+                if done % 50 == 0:
+                    db.commit()
+                    logger.info(f"Progreso: {done}/{len(jobs)} ({success_count} bien, {error_count} errores)")
 
-            if task:
-                task.set_progress(done, len(jobs))
-                if task.is_cancelled:
-                    pool.shutdown(cancel_futures=True)
-                    break
+                if task:
+                    task.set_progress(done, len(jobs))
+                    if task.is_cancelled:
+                        pool.shutdown(cancel_futures=True)
+                        break
+        except Exception:
+            # Say so now, not after making all the others. The ones already made are found next time
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
 
     db.commit()
     logger.info(f"Terminada la generación de {variant}: {success_count} bien, {error_count} errores")

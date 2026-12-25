@@ -1,4 +1,6 @@
-# 📸 Photo Cleaner
+<img src="frontend/public/icon.svg" alt="" width="96" height="96">
+
+# Photo Cleaner
 
 **Organiza y limpia archivos fotográficos enormes (50.000+ fotos) en local, sin perder nada.**
 

@@ -94,6 +94,8 @@ class Folder(Base):
     created_at = Column(DateTime, default=utcnow)
     last_scanned = Column(DateTime)
     recursive = Column(Boolean)  # scanned with its subfolders (NULL: scanned before this was kept)
+    # Taken off the list by the user. Its photos keep their marks: scanning the folder again brings it back
+    hidden = Column(Boolean, nullable=False, default=False, server_default="0")
 
     # Last comparison with the backup disks (JSON, see utils/project_backup.py): the colour of its card
     backup_check = Column(Text)
@@ -288,7 +290,7 @@ def _configure_sqlite(dbapi_connection, connection_record):
     # WAL lets readers (gallery) work while background tasks write; busy_timeout waits instead of failing on locks
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
-    cursor.execute("PRAGMA busy_timeout=5000")
+    cursor.execute("PRAGMA busy_timeout=30000")
     cursor.close()
     dbapi_connection.create_function("distance_km", 4, distance_km, deterministic=True)
 

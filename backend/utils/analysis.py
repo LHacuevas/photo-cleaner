@@ -62,6 +62,19 @@ def _analysis_values(data: dict) -> dict:
     return values
 
 
+def _save(db, results: list):
+    """
+    Store the (photo id, data) read so far, and commit: the first UPDATE locks the database for every
+    other task until the commit, so nothing slow may happen in between.
+    """
+    for photo_id, data in results:
+        # A per-row UPDATE, not ORM objects: a rescan may delete rows meanwhile, and
+        # an ORM flush would then fail (StaleDataError) and lose the whole batch
+        db.execute(update(Photo).where(Photo.id == photo_id).values(**_analysis_values(data)))
+    db.commit()
+    results.clear()
+
+
 def analyze_folder(folder_id: int, task=None) -> dict:
     """
     Analyze every non-deleted photo of the folder that has no hash yet, also those a scan
@@ -85,6 +98,7 @@ def analyze_folder(folder_id: int, task=None) -> dict:
             if not jobs:
                 break
             tried.update(photo_id for photo_id, _ in jobs)
+            unsaved = []
 
             with ThreadPoolExecutor(max_workers=ANALYSIS_WORKERS) as pool:
                 futures = {pool.submit(_analyze_file, path): photo_id for photo_id, path in jobs}
@@ -92,14 +106,12 @@ def analyze_folder(folder_id: int, task=None) -> dict:
                 for future in as_completed(futures):
                     data = future.result()
                     done += 1
-                    # A per-row UPDATE, not ORM objects: a rescan may delete rows meanwhile, and
-                    # an ORM flush would then fail (StaleDataError) and lose the whole batch
-                    db.execute(update(Photo).where(Photo.id == futures[future]).values(**_analysis_values(data)))
+                    unsaved.append((futures[future], data))
                     if data["hashes"]["phash"]:
                         analyzed += 1
 
-                    if done % 100 == 0:
-                        db.commit()
+                    if len(unsaved) >= 100:
+                        _save(db, unsaved)
 
                     if task:
                         task.set_progress(done, len(tried))
@@ -108,7 +120,7 @@ def analyze_folder(folder_id: int, task=None) -> dict:
                             cancelled = True
                             break
 
-            db.commit()
+            _save(db, unsaved)
 
         logger.info(f"Analizadas {analyzed}/{len(tried)} fotos de la carpeta {folder_id}")
 

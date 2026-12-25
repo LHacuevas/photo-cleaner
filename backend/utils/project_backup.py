@@ -125,7 +125,9 @@ def read_project(db: Session, folder_id: int, task=None) -> Project:
     project = Project(folder, root, photos=_photos_of(db, folder.id))
 
     own = os.path.normcase(folder.path)
-    others = {os.path.normcase(f.path): f.name for f in db.query(Folder) if os.path.normcase(f.path) != own}
+    # A project off the list cannot be sent on its own: its files go with the project that contains it
+    others = {os.path.normcase(f.path): f.name for f in db.query(Folder).filter(Folder.hidden.is_(False))
+              if os.path.normcase(f.path) != own}
     project.other_projects = sorted(name for path, name in others.items() if path.startswith(own.rstrip(os.sep) + os.sep))
     favorites = {os.path.normcase(name) for (name,) in db.query(Photo.filename).filter(
         Photo.folder_id == folder.id, Photo.is_favorite.is_(True), Photo.is_deleted.is_(False))}
@@ -520,9 +522,9 @@ class _Share:
 
 
 def check_projects(db: Session, task=None) -> dict:
-    """Compare every project with the backup disks, for their cards. One not on the PC any more keeps its last check."""
+    """Compare every listed project with the backup disks, for its card. One not on the PC any more keeps its last check."""
     result = {'checked': 0, 'errors': [], 'cancelled': False}
-    folders = [(f.id, f.name) for f in db.query(Folder).order_by(Folder.id)]
+    folders = [(f.id, f.name) for f in db.query(Folder).filter(Folder.hidden.is_(False)).order_by(Folder.id)]
     for index, (folder_id, name) in enumerate(folders):
         try:
             if preview(db, folder_id, [], _Share(task, index, len(folders)) if task else None)['cancelled']:
