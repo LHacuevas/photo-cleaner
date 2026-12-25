@@ -52,7 +52,7 @@ Principios que el código mantiene:
 
 ### 1.3 Generación de derivados (`backend/api/photos.py::_generate_variants`)
 
-- `_get_missing_generated_photos` recorre las fotos no borradas de la carpeta, sincroniza `has_thumb` y `has_web` con el disco (hace commit si algo cambió) y devuelve las que no tienen el derivado pedido.
+- `_get_missing_generated_photos` recorre las fotos no borradas de la carpeta, sincroniza `has_thumb` y `has_web` con el disco (hace commit si algo cambió) y devuelve las que no tienen el derivado pedido. Para las versiones web omite las fotos de WhatsApp (`wants_web_version` en `utils/photo_files.py`, `is_whatsapp` en `utils/whatsapp.py`), salvo TIFF/HEIC/RAW, que el navegador no sabe mostrar.
 - Los trabajos `(photo, origen, destino)` se resuelven antes de empezar y se reparten en un `ThreadPoolExecutor(max_workers=max(2, cpu_count // 2))`. Cada worker lanza FFmpeg (o Pillow para TIFF/HEIC/RAW). El hilo que llama actualiza los indicadores, hace commit cada 50 fotos y atiende la cancelación.
 - Los endpoints síncronos (`generate-thumbs`, `generate-web`) y los asíncronos (`*-async`) usan esta misma función. La versión asíncrona la ejecuta dentro de una tarea con su propia sesión de BD.
 
@@ -266,7 +266,7 @@ Base `http://127.0.0.1:8000`. Todas las respuestas son JSON salvo `GET /api/phot
 | Método | Ruta | Parámetros / cuerpo | Respuesta | Códigos |
 | --- | --- | --- | --- | --- |
 | GET | `/list/{folder_id}` | `skip ≥ 0` (0), `limit` 1–5000 (100), `only_favorites`, `only_deleted`, `sort` (`name` \| `date`, por defecto `name`; otro valor → 422); filtro de **zona** `min_lat`, `max_lat`, `min_lon`, `max_lon` (los cuatro; `min_lon > max_lon` = cruza el antimeridiano) o de **radio** `near_lat`, `near_lon`, `radius_km` (0 < r ≤ 20000, con `distance_km`) | `{total, skip, limit, photos: [{id, filename, is_favorite, is_deleted, has_thumb, has_web, phash, date_taken}]}`, ordenadas por `filename, id` o, con `sort=date`, por `date_taken IS NULL, date_taken, filename, id` (sin fecha al final). Solo lee la BD; `total` respeta los filtros. | 422 si un parámetro está fuera de rango; 400 si un filtro de posición está incompleto o `min_lat > max_lat` |
-| GET | `/get/{photo_id}` | — | Detalle completo: columnas de archivo, estado, EXIF y GPS (sin altitud), más `web_size/web_width/web_height`. Sincroniza `has_thumb/has_web` con el disco y lo guarda (commit). | 404 |
+| GET | `/get/{photo_id}` | — | Detalle completo: columnas de archivo, estado, EXIF y GPS (sin altitud), más `is_whatsapp` y `web_size/web_width/web_height`. Sincroniza `has_thumb/has_web` con el disco y lo guarda (commit). | 404 |
 | GET | `/file/{photo_id}` | `thumb` (false), `prefer_web` (false) | Archivo. `thumb=true`: la miniatura. Si no: la versión web si existe y (`prefer_web` o TIFF/HEIC/RAW); si no, el original; TIFF/HEIC/RAW sin versión web → `render_jpeg`. Los derivados de TIFF/HEIC/RAW se sirven como `image/jpeg` | 404 si falta la miniatura o el original |
 | POST | `/favorite/{photo_id}` | — | `{id, is_favorite}` (alterna) | 404 |
 | POST | `/delete/{photo_id}` | — | `{id, is_deleted}` | 404 |
@@ -289,7 +289,7 @@ Base `http://127.0.0.1:8000`. Todas las respuestas son JSON salvo `GET /api/phot
 | POST | `/analyze/{folder_id}` | — | `{status: "started", task_id, status_url, message}` o `{task_id: null, message}` (reutiliza un análisis en curso) | — |
 | POST | `/group/{folder_id}` | `threshold` (5) | `{groups_found, photos_grouped, groups: [{id, photo_count, similarity_score, group_type}]}` | — |
 | GET | `/groups/{folder_id}` | `only_unreviewed` (false) | `{total_groups, groups: [{id, photo_count, similarity_score, group_type, is_reviewed, selected_photo_id, photo_ids}]}` | — |
-| GET | `/group/{group_id}` | — | `{id, similarity_score, group_type, is_reviewed, selected_photo_id, photos: [{id, filename, filepath, width, height, size, has_web, date_taken, is_favorite, is_deleted, web_size, web_width, web_height}]}` | 404 |
+| GET | `/group/{group_id}` | — | `{id, similarity_score, group_type, is_reviewed, selected_photo_id, photos: [{id, filename, filepath, width, height, size, has_web, date_taken, is_whatsapp, has_exif, camera_model, gps_latitude, is_favorite, is_deleted, web_size, web_width, web_height}]}`. `has_exif` no mira la fecha, que puede venir del nombre del archivo | 404 |
 | POST | `/group/{group_id}/select/{photo_id}` | `delete_others` (false) | `{group_id, selected_photo_id, deleted_count}` | 404 si el grupo no existe; 400 si la foto no pertenece al grupo |
 | POST | `/group/{group_id}/skip` | — | `{group_id, is_reviewed: true}` | 404 |
 

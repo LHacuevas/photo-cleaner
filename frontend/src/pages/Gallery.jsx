@@ -744,7 +744,7 @@ function Gallery() {
             className="btn btn-info"
             onClick={handleGenerateWeb}
             disabled={generatingWeb}
-            title="Generate Web Version"
+            title="Generate Web Version (WhatsApp photos are skipped: already compressed)"
           >
             {generatingWeb ? <Loader size={20} className="spinning" /> : <Monitor size={20} />}
           </button>
@@ -764,7 +764,9 @@ function Gallery() {
             title={
               currentPhoto.has_web
                 ? (isShowingWebVersion ? 'Show original (V)' : 'Show web version (V)')
-                : 'No web version available'
+                : (currentPhoto.is_whatsapp
+                  ? 'WhatsApp photo: already compressed, it needs no web version'
+                  : 'No web version available')
             }
             disabled={!currentPhoto.has_web}
           >

@@ -13,6 +13,7 @@ import numpy as np
 from database import get_db, Photo, SimilarGroup, PhotoSimilarGroup
 from utils.analysis import enqueue_folder_analysis
 from utils.photo_files import get_web_file_details, move_photo_variants
+from utils.whatsapp import has_exif, is_whatsapp
 
 logger = logging.getLogger(__name__)
 
@@ -279,6 +280,11 @@ def get_group_details(group_id: int, db: Session = Depends(get_db)):
                     "has_web": p.has_web,
                     "phash": p.phash,
                     "date_taken": p.date_taken.isoformat() if p.date_taken else None,
+                    # An original and its WhatsApp copy (no EXIF) must be told apart before deleting one
+                    "is_whatsapp": is_whatsapp(p.filepath),
+                    "has_exif": has_exif(p),
+                    "camera_model": p.camera_model,
+                    "gps_latitude": p.gps_latitude,
                     "is_favorite": p.is_favorite,
                     "is_deleted": p.is_deleted,
                     **(get_web_file_details(p) if p.has_web else {

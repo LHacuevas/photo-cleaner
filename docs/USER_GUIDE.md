@@ -119,7 +119,7 @@ La galería muestra una foto grande, una barra de botones arriba y, abajo, una t
 | Estrella (**Favorite (F)**) | Marca o desmarca la foto como favorita |
 | Flecha circular (**Rotate 90 deg (R)**) | Gira la foto 90° en el sentido de las agujas del reloj |
 | Espejo (**Flip Horizontal (H)**) | Voltea la foto horizontalmente |
-| Monitor (**Generate Web Version**) | Genera las versiones web que falten de toda la carpeta |
+| Monitor (**Generate Web Version**) | Genera las versiones web que falten de toda la carpeta, menos las de las fotos de WhatsApp, que ya vienen comprimidas |
 | Imagen (**Generate Thumbnails**) | Igual que el botón de texto anterior, siempre visible |
 | **Web** / **Original** | Cambia entre la versión web y el original (solo si existe versión web) |
 | Papelera (**Delete (D or Del)**) | Descarta la foto (la mueve a `cancellate/`) |
@@ -230,7 +230,9 @@ Pulsa **Find Duplicates** en la galería. Photo Cleaner busca fotos casi idénti
 
 Cada grupo muestra sus fotos enteras, repartidas en la pantalla para que se vean lo más grandes posible, en tarjetas numeradas con nombre, resolución y tamaño. Cada tarjeta tiene su propio botón **Web** / **Original** si existe versión web.
 
-Sobre cada foto hay siempre una etiqueta con sus megapíxeles comparados con la mayor del grupo: verde **Largest** para la más grande, naranja si es algo menor y roja (por ejemplo «1.9 MP · 16% of largest») si tiene menos de la mitad de píxeles. Si el nombre del archivo es de WhatsApp (`IMG-20230512-WA0007.jpg`) aparece además **WhatsApp**; si no lo es, pero la foto es pequeña (lado largo de 1600 px o menos) y no tiene fecha EXIF, aparece **WhatsApp?**, porque suele ser una copia reenviada.
+Sobre cada foto hay siempre una etiqueta con sus megapíxeles comparados con la mayor del grupo: verde **Largest** para la más grande, naranja si es algo menor y roja (por ejemplo «1.9 MP · 16% of largest») si tiene menos de la mitad de píxeles. Si la foto es de WhatsApp (por su carpeta o por su nombre) y no tiene datos EXIF, aparece además **WhatsApp · no EXIF**; si no es de WhatsApp, pero es pequeña (lado largo de 1600 px o menos) y tampoco tiene EXIF, aparece **WhatsApp? · no EXIF**, porque suele ser una copia reenviada.
+
+**Original y copia de WhatsApp en el mismo grupo.** Una franja amarilla encima de las fotos dice qué número es el original con EXIF (fecha, cámara, GPS) y cuál la copia comprimida, y el original lleva la etiqueta verde **Original · EXIF**. Si solo tienes seleccionada la copia, la franja se pone roja: con `0` te quedarías con la copia y borrarías el original. Una foto que conserva su EXIF cuenta como original aunque esté en una carpeta de WhatsApp.
 
 Para elegir la foto que te quedas, pulsa su número (`1` a `9`) o haz clic en la tarjeta o en su casilla. Puedes elegir varias. Después:
 
@@ -339,7 +341,7 @@ Notas:
 ## 8. Consejos para archivos grandes
 
 - **Primero las miniaturas.** Sin miniaturas, la tira de abajo carga los originales completos, lo que es lento con fotos grandes y muy lento con TIFF, HEIC o RAW. Pulsa **Generate Thumbnails** nada más escanear.
-- **Después, las versiones web.** Con originales de muchos megapíxeles, el botón del monitor (**Generate Web Version**) crea copias de 2048 px por el lado largo (nunca se amplía una foto más pequeña). La galería las usa por defecto y la navegación es mucho más fluida. En la interfaz solo existe este tamaño: no hay selector de calidad ni de tamaño.
+- **Después, las versiones web.** Con originales de muchos megapíxeles, el botón del monitor (**Generate Web Version**) crea copias de 2048 px por el lado largo (nunca se amplía una foto más pequeña). La galería las usa por defecto y la navegación es mucho más fluida. En la interfaz solo existe este tamaño: no hay selector de calidad ni de tamaño. **Las fotos de WhatsApp no tienen versión web**: ya vienen comprimidas, así que siempre se ve la normal. Cuentan como tales las que están en una carpeta con «WhatsApp» en el nombre (o en cualquiera de sus subcarpetas) y las que se llaman como las nombra WhatsApp (`IMG-20230512-WA0007.jpg`). Las que ya tenían versión web de antes la conservan.
 - **Las tareas se pueden interrumpir.** Si cierras la aplicación a mitad de una generación, al volver a pulsar el botón solo se procesan las que falten. Lo mismo pasa con el análisis: se reanuda al volver a escanear la carpeta o al abrir **Find Duplicates**.
 - **Espacio en disco.** Las versiones web y las copias de `preferite/` ocupan espacio extra. Las miniaturas ocupan poco.
 - **Metadatos en las versiones web.** Las versiones web en JPEG conservan los datos EXIF del original (fecha, cámara y **ubicación GPS**). Tenlo en cuenta antes de compartirlas. Las versiones web de PNG, WebP y GIF no llevan EXIF; las miniaturas tampoco, a propósito.

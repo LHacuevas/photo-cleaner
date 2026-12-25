@@ -26,7 +26,9 @@ from utils.photo_files import (
     PhotoFileConflict,
     refresh_photo_file_state,
     set_favorite,
+    wants_web_version,
 )
+from utils.whatsapp import is_whatsapp
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -65,7 +67,7 @@ def _get_missing_generated_photos(db: Session, folder_id: int, variant: str) -> 
         previous_web = photo.has_web
         has_thumb, has_web = _sync_generated_flags(photo)
         expected = has_thumb if variant == "thumb" else has_web
-        if not expected:
+        if not expected and (variant == "thumb" or wants_web_version(photo)):
             missing.append(photo)
         changed = changed or previous_thumb != has_thumb or previous_web != has_web
 
@@ -73,6 +75,13 @@ def _get_missing_generated_photos(db: Session, folder_id: int, variant: str) -> 
         db.commit()
 
     return missing
+
+
+def _no_web_needed_note(db: Session, folder_id: int) -> str:
+    """Why some photos have no web version, to add to "all created" ("" if none is a WhatsApp photo)"""
+    photos = db.query(Photo).filter(Photo.folder_id == folder_id, Photo.is_deleted == False)
+    skipped = sum(not wants_web_version(photo) for photo in photos)
+    return f" ({skipped} WhatsApp photos do not need one: they are already compressed)" if skipped else ""
 
 
 def _serialize_photo(photo: Photo) -> dict:
@@ -96,6 +105,7 @@ def _serialize_photo(photo: Photo) -> dict:
         "is_deleted": photo.is_deleted,
         "has_thumb": has_thumb,
         "has_web": has_web,
+        "is_whatsapp": is_whatsapp(photo.filepath),
         "phash": photo.phash,  # changes on rotate/flip: the frontend versions image URLs with it
         "date_taken": photo.date_taken.isoformat() if photo.date_taken else None,
         "camera_make": getattr(photo, "camera_make", None),
@@ -475,7 +485,8 @@ def generate_web_versions(
         result = {**_generate_variants(db, folder_id, "web", mode), "mode": mode}
         
         if result["total"] == 0:
-            return {**result, "message": "All web versions have already been created"}
+            return {**result, "message": "All web versions have already been created"
+                    + _no_web_needed_note(db, folder_id)}
         
         return {**result, "message": f"Generated {result['success']} web versions ({mode}), {result['errors']} failed"}
         
@@ -603,7 +614,8 @@ def generate_web_async(
         if not _get_missing_generated_photos(db, folder_id, "web"):
             return {
                 "task_id": None,
-                "message": f"All web versions ({mode}) have already been created",
+                "message": f"All web versions ({mode}) have already been created"
+                           + _no_web_needed_note(db, folder_id),
                 "status": "already_exists"
             }
 

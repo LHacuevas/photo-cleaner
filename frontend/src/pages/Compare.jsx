@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Check, ChevronLeft, ChevronRight, FileImage, Loader, Monitor, SkipForward, Star, Trash2, Undo2, ZoomIn
+  AlertTriangle, ArrowLeft, Camera, Check, ChevronLeft, ChevronRight, FileImage, Loader, Monitor, SkipForward, Star, Trash2, Undo2, ZoomIn
 } from 'lucide-react';
 import { apiErrorMessage, photosAPI, similarAPI } from '../services/api';
 import LoupeLens, {
@@ -81,9 +81,6 @@ const formatMegapixels = (pixels) => {
   return `${megapixels.toFixed(megapixels < 10 ? 1 : 0)} MP`;
 };
 
-// WhatsApp names its files IMG-20230512-WA0007.jpg and strips EXIF, resizing to <= 1600 px
-const WHATSAPP_NAME = /(^|[^a-z0-9])WA\d{4}([^0-9]|$)|whatsapp/i;
-
 // Resolution compared with the largest photo of the group, so a downsized copy stands out
 function describeResolution(photo, largestPixels, allSameSize) {
   const pixels = pixelCount(photo);
@@ -108,20 +105,60 @@ function describeResolution(photo, largestPixels, allSameSize) {
   };
 }
 
+// A copy without what the camera wrote (WhatsApp compresses the photo and removes its EXIF).
+// A photo that keeps its EXIF is an original, even inside a WhatsApp folder.
 function detectMessagingCopy(photo, resolution) {
-  if (WHATSAPP_NAME.test(photo.filename || '')) {
-    return { label: 'WhatsApp', title: 'The file name looks like a WhatsApp image' };
+  if (photo.has_exif) {
+    return null;
+  }
+  if (photo.is_whatsapp) {
+    return {
+      label: 'WhatsApp · no EXIF',
+      title: 'Sent or received by WhatsApp: compressed, and without camera, exact time or GPS'
+    };
   }
 
   const longSide = Math.max(photo.width || 0, photo.height || 0);
-  if (resolution.kind === 'small' && !photo.date_taken && longSide > 0 && longSide <= 1600) {
+  if (resolution.kind === 'small' && longSide > 0 && longSide <= 1600) {
     return {
-      label: 'WhatsApp?',
-      title: 'Small and without EXIF date: probably a copy sent through WhatsApp or another messenger'
+      label: 'WhatsApp? · no EXIF',
+      title: 'Small and without EXIF: probably a copy sent through WhatsApp or another messenger'
     };
   }
 
   return null;
+}
+
+// Card numbers as keys: "1", "1, 3"
+const cardKeys = (cards) => cards.map(({ photo, number }, index) => (
+  <span key={photo.id}>{index > 0 && ', '}<kbd>{number}</kbd></span>
+));
+
+// Above the photos when the group mixes originals and WhatsApp copies: which is which, and a
+// warning while the selection has only copies ("Keep selected" would then delete the originals)
+function OriginalsNotice({ originals, copies, onlyCopiesSelected, deleteLabel }) {
+  const kept = ['date'];
+  if (originals.some(({ photo }) => photo.camera_model)) {
+    kept.push('camera');
+  }
+  if (originals.some(({ photo }) => photo.gps_latitude != null)) {
+    kept.push('GPS');
+  }
+  return (
+    <div className={`originals-notice ${onlyCopiesSelected ? 'is-warning' : ''}`} role="status">
+      <AlertTriangle size={18} />
+      <span>
+        {cardKeys(originals)} <strong>original</strong> with EXIF ({kept.join(', ')})
+        {' · '}
+        {cardKeys(copies)} <strong>WhatsApp copy</strong>, compressed and without EXIF
+      </span>
+      {onlyCopiesSelected && (
+        <strong>
+          Only the copy is selected: <kbd>0</kbd> would {deleteLabel.toLowerCase()} the original
+        </strong>
+      )}
+    </div>
+  );
 }
 
 // Where the groups come from and what deleting does. A project folder: groups of similar photos
@@ -470,6 +507,16 @@ export function DuplicateReview({ source }) {
   const largestPixels = Math.max(0, ...currentPhotos.map(pixelCount));
   const allSameSize = currentPhotos.every((photo) => pixelCount(photo) === largestPixels);
 
+  // Originals next to their WhatsApp copies: said on every card and above them
+  const cards = currentPhotos.map((photo, index) => {
+    const resolution = describeResolution(photo, largestPixels, allSameSize);
+    return { photo, number: index + 1, resolution, messagingCopy: detectMessagingCopy(photo, resolution) };
+  });
+  const messagingCopies = cards.filter((card) => card.messagingCopy);
+  const originals = cards.filter(({ photo }) => photo.has_exif);
+  const isMixedGroup = messagingCopies.length > 0 && originals.length > 0;
+  const isCardSelected = ({ photo }) => selectedInGroup.includes(photo.id);
+
   const goToGroup = (index) => {
     if (index < 0 || index >= groups.length) {
       return;
@@ -806,6 +853,15 @@ export function DuplicateReview({ source }) {
         )}
       </div>
 
+      {isMixedGroup && (
+        <OriginalsNotice
+          originals={originals}
+          copies={messagingCopies}
+          onlyCopiesSelected={messagingCopies.some(isCardSelected) && !originals.some(isCardSelected)}
+          deleteLabel={labels.delete}
+        />
+      )}
+
       <div className="compare-content" ref={contentRef}>
         {isDone ? (
           <div className="compare-done">
@@ -823,13 +879,11 @@ export function DuplicateReview({ source }) {
               gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))`
             }}
           >
-            {currentPhotos.map((photo, index) => {
+            {cards.map(({ photo, resolution, messagingCopy }, index) => {
               const showingWeb = isPhotoUsingWeb(photo);
               const displayedDimensions = getDisplayedDimensions(photo);
               const displayedSize = getDisplayedSize(photo);
               const isSelected = selectedPhotos.includes(photo.id);
-              const resolution = describeResolution(photo, largestPixels, allSameSize);
-              const messagingCopy = detectMessagingCopy(photo, resolution);
               const imageSrc = cardSrc(photo);
               const lensBox = loupeOn && loupe ? loupe.boxes[photo.id] : null;
 
@@ -847,7 +901,8 @@ export function DuplicateReview({ source }) {
                       {isSelected ? <Check size={16} /> : index + 1}
                     </div>
 
-                    {source.webVersions && (
+                    {/* A WhatsApp photo has a single version, and "Original" on a copy would mislead */}
+                    {source.webVersions && (photo.has_web || !photo.is_whatsapp) && (
                       <button
                         className={`card-version-btn ${showingWeb ? 'is-web' : ''}`}
                         onClick={(event) => handleTogglePhotoVersion(event, photo)}
@@ -855,7 +910,7 @@ export function DuplicateReview({ source }) {
                         title={photo.has_web ? 'Toggle Web/Original' : 'Web version not available'}
                       >
                         {showingWeb ? <Monitor size={14} /> : <FileImage size={14} />}
-                        {showingWeb ? 'Web' : 'Original'}
+                        {showingWeb ? 'Web' : (messagingCopy ? 'Full size' : 'Original')}
                       </button>
                     )}
 
@@ -887,6 +942,11 @@ export function DuplicateReview({ source }) {
                       <span className={`resolution-badge resolution-${resolution.kind}`}>
                         {resolution.label}
                       </span>
+                      {isMixedGroup && photo.has_exif && (
+                        <span className="original-badge" title="Keeps what the camera wrote: date, camera, GPS">
+                          <Camera size={13} /> Original · EXIF
+                        </span>
+                      )}
                       {messagingCopy && (
                         <span className="messaging-badge" title={messagingCopy.title}>
                           {messagingCopy.label}

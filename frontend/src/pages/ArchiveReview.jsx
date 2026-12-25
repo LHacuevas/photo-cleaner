@@ -621,6 +621,10 @@ function archiveSource(volume, path, recursive, connected) {
     height: file.height,
     size: file.size,
     date_taken: file.date_taken,
+    is_whatsapp: file.is_whatsapp,
+    has_exif: file.has_exif,
+    camera_model: file.camera_model,
+    gps_latitude: file.gps_latitude,
     is_favorite: file.favorite,
     has_web: false,
   });

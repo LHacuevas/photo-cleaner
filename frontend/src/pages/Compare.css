@@ -72,6 +72,26 @@
   white-space: nowrap;
 }
 
+/* The group mixes originals and WhatsApp copies: which is which */
+.originals-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.75rem;
+  flex-shrink: 0;
+  padding: 0.45rem 1rem;
+  font-size: 0.9rem;
+  color: #fde68a;
+  background: #3a2a06;
+  border-bottom: 1px solid #b45309;
+}
+
+.originals-notice.is-warning {
+  color: #fecaca;
+  background: #4c1010;
+  border-bottom-color: #ef4444;
+}
+
 .compare-content {
   flex: 1;
   min-height: 0;
@@ -194,6 +214,7 @@
 }
 
 .resolution-badge,
+.original-badge,
 .messaging-badge {
   padding: 0.2rem 0.6rem;
   border-radius: 999px;
@@ -223,8 +244,16 @@
 }
 
 .messaging-badge {
-  background: rgba(22, 163, 74, 0.92);
-  border-color: #86efac;
+  background: rgba(180, 83, 9, 0.95);
+  border-color: #fbbf24;
+}
+
+.original-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: rgba(5, 150, 105, 0.9);
+  border-color: #34d399;
 }
 
 .favorite-badge {

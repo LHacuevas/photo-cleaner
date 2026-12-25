@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from database import Asset, Copy, VideoReduction, utcnow
 from utils.catalog import (MEDIA_KINDS, CatalogError, find_volume, folder_tree, is_media_copy, normalize_folder)
+from utils.whatsapp import has_exif, is_whatsapp
 
 FOLDER_FILES_LIMIT = 5000
 IN_CHUNK = 900   # ids per IN (...): SQLite limits the variables of a statement
@@ -48,6 +49,8 @@ class FolderFile:
     lens_model: Optional[str] = None
     gps_latitude: Optional[float] = None
     gps_longitude: Optional[float] = None
+    is_whatsapp: bool = False
+    has_exif: bool = False   # what the camera wrote (WhatsApp removes it)
 
 
 def _media_rows(db: Session, name: str, path: str, recursive: bool):
@@ -115,7 +118,8 @@ def folder_files(db: Session, name: str, path: str = '', recursive: bool = False
                                 asset.favorites_reviewed_at is not None, asset.discarded, state,
                                 width=asset.width, height=asset.height, camera_model=asset.camera_model,
                                 lens_model=asset.lens_model, gps_latitude=asset.gps_latitude,
-                                gps_longitude=asset.gps_longitude))
+                                gps_longitude=asset.gps_longitude, is_whatsapp=is_whatsapp(rel_path),
+                                has_exif=has_exif(asset)))
         phash[asset.id] = asset.phash
     files.sort(key=lambda f: (f.rel_path.rpartition('/')[0].lower(), f.date_taken or datetime.max, f.rel_path.lower()))
     files = files[:FOLDER_FILES_LIMIT]

@@ -12,7 +12,8 @@ from sqlalchemy.orm import object_session
 
 from database import Photo
 from utils.file_times import copy_file_times
-from utils.image_processing import ImageProcessor
+from utils.image_processing import ImageProcessor, needs_jpeg_preview
+from utils.whatsapp import is_whatsapp
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,12 @@ def get_thumb_path(photo: Photo, deleted: Optional[bool] = None) -> Path:
 
 def get_web_path(photo: Photo, deleted: Optional[bool] = None) -> Path:
     return _get_base(photo, deleted) / 'web' / photo.filename
+
+
+def wants_web_version(photo: Photo) -> bool:
+    """WhatsApp photos are already compressed: no web version, unless the browser cannot show the original"""
+    path = get_original_path(photo)
+    return needs_jpeg_preview(path) or not is_whatsapp(path)
 
 
 def get_favorite_path(photo: Photo, deleted: Optional[bool] = None) -> Path:
