@@ -200,6 +200,12 @@
   color: #fff;
 }
 
+.project-sizes .project-reduce-done,
+.project-sizes .project-reduce-done:hover {
+  border-color: #22c55e;
+  color: #22c55e;
+}
+
 .project-sizes-total {
   font-weight: 600;
   color: #fff;

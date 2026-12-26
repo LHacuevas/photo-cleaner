@@ -167,6 +167,9 @@ export const catalogAPI = {
   projectVideos: (folderId) => api.get(`/catalog/project/${folderId}/videos`),
   projectVideoCandidates: (folderId) => api.get(`/catalog/project/${folderId}/videos/candidates`),
   reduceProjectVideos: (folderId, shas) => api.post('/catalog/project/videos/reduce', { folder_id: folderId, shas }),
+  keepProjectVideos: (folderId, shas) => api.post('/catalog/project/videos/keep', { folder_id: folderId, shas }),
+  offerProjectVideoAgain: (folderId, sha256) =>
+    api.post('/catalog/project/videos/offer-again', { folder_id: folderId, sha256 }),
   decideProjectVideo: (folderId, sha256, keep) =>
     api.post('/catalog/project/videos/decide', { folder_id: folderId, sha256, keep }),
   // Favorites: marks on the content, so they hold on every disk

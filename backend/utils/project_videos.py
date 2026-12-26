@@ -11,6 +11,9 @@ Same steps as `video_reduce` does for the disks, with the project's own files:
    the original's place, name and dates, and the original goes to `cancellate/_originales_reemplazados/`;
    a video not wanted goes to `cancellate/`. Nothing is deleted, and what is in `cancellate/` is not sent.
 
+A video the user already knows is the one to keep needs none of that: `keep_as_is` writes down the choice of
+the original without making a reduced one, so it is not offered again; `offer_again` takes it back.
+
 If a backup disk already had the original, the reduced one waits to be put there as any other (see
 `video_reduce.apply_reductions`), and sending the project does not copy it again.
 """
@@ -31,8 +34,8 @@ from utils.catalog_sync import CopyError, _copy_lock, _copy_verified, _free_name
 from utils.file_times import copy_file_times
 from utils.live_photo import STILL_EXTENSIONS, live_video
 from utils.project_backup import hash_of, other_projects
-from utils.video_reduce import (ACCEPTED, DISCARDED, FAILED, KEEP, PENDING, PROBE_WORKERS, REDUCIBLE, REDUCIBLE_CODECS,
-                                Candidate, _make_reduced, _originals_left, _probes, _reduce_lock, _row_dict, probe,
+from utils.video_reduce import (ACCEPTED, FAILED, KEEP, PENDING, PROBE_WORKERS, REDUCIBLE, REDUCIBLE_CODECS,
+                                REJECTED, Candidate, _make_reduced, _originals_left, _probes, _reduce_lock, _row_dict, probe,
                                 work_file, worth_reducing)
 
 logger = logging.getLogger(__name__)
@@ -126,8 +129,42 @@ def reduce_videos(db: Session, folder_id: int, shas: Optional[list] = None, task
         _reduce_lock.release()
 
 
+def keep_as_is(db: Session, folder_id: int, shas: list) -> int:
+    """The originals of these candidates are the ones wanted: they are not offered again. No file changes"""
+    # The same lock as reducing: that task writes the rows of the same videos
+    if not _reduce_lock.acquire(blocking=False):
+        raise CatalogError("Se están reduciendo vídeos: espera a que termine")
+    try:
+        chosen = [c for c in candidates(db, folder_id)[0] if c.sha256 in set(shas)]
+        for c in chosen:
+            row = (db.query(VideoReduction).filter(VideoReduction.original_sha256 == c.sha256).first()
+                   or VideoReduction(original_sha256=c.sha256))   # there is one if reducing it failed
+            row.status, row.decided_at, row.error = REJECTED, utcnow(), None
+            row.volume, row.folder_id, row.rel_path, row.original_size = None, folder_id, c.rel_path, c.size
+            row.duration, row.width, row.height, row.codec = c.duration, c.width, c.height, c.codec
+            db.add(row)
+        db.commit()
+        return len(chosen)
+    finally:
+        _reduce_lock.release()
+
+
+def offer_again(db: Session, folder_id: int, sha256: str):
+    """Forget that the original was chosen: the video is again one of the candidates"""
+    row = _row(db, folder_id, sha256)
+    if row is None or row.status != REJECTED:
+        raise CatalogError("Ese vídeo no está entre los que has dejado como están")
+    try:
+        work_file(row).unlink(missing_ok=True)
+    except OSError as e:   # reducing it again writes over it
+        logger.info(f"No se ha podido borrar {work_file(row)}: {e}")
+    db.delete(row)
+    db.commit()
+
+
 def overview(db: Session, folder_id: int) -> dict:
-    """The project's videos to review, those that failed, and the originals replaced that still take space"""
+    """The project's videos to review, those kept as they are, those that failed, and the originals replaced
+    that still take space"""
     folder, root = _open(db, folder_id)
     rows = (db.query(VideoReduction).filter(VideoReduction.folder_id == folder.id)
             .order_by(VideoReduction.original_size.desc()).all())
@@ -140,6 +177,7 @@ def overview(db: Session, folder_id: int) -> dict:
         'name': folder.name,
         'pending': [{**_row_dict(row, set()), 'connected': (root / row.rel_path).is_file()}
                     for row in rows if row.status == PENDING],
+        'kept': [_row_dict(row, set()) for row in rows if row.status == REJECTED],
         'failed': [_row_dict(row, set()) for row in rows if row.status == FAILED],
         'set_aside': aside,
     }

@@ -324,6 +324,8 @@ Limpieza del archivo antiguo (después del paso 2, con los tres discos completos
          2026-12-25** (pantalla `/videos/:id`, `utils/project_videos.py`, migración 0012): la elección se aplica al
          momento y el original va a `cancellate/_originales_reemplazados/`. Incluye H.265 de 8 bits (iPhone) con calidad 30:
          con 26 engordaban (104 → 134 MB). Fuera: Live Photos y HDR de 10 bits.
+         2026-12-26: «Dejar como están» en la lista, para los que ya son los buenos: no se reducen ni se vuelven a
+         ofrecer (fila `rejected` sin reducido); debajo se ven y se pueden volver a ofrecer.
 
 ## Ideas a más largo plazo (backlog del antiguo TODO.md)
 

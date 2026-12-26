@@ -35,8 +35,8 @@ export function TaskProgress({ status, progress, label }) {
 }
 
 // The heavy videos found (null: none looked for yet), the ones to reduce ticked, and how the task goes.
-// `task` is a useBackgroundTask of the page; onStart(shas) starts it
-export function HeavyVideos({ found, task, onStart, emptyText, showDisks = false }) {
+// `task` is a useBackgroundTask of the page; onStart(shas) starts it. onKeep(shas), if given: those stay as they are
+export function HeavyVideos({ found, task, onStart, onKeep, emptyText, showDisks = false }) {
   const { taskId, status, progress, isRunning, error, result } = task;
   const [chosen, setChosen] = useState(new Set());
   const [sort, setSort] = useState({ key: 'saves', descending: true });
@@ -101,6 +101,17 @@ export function HeavyVideos({ found, task, onStart, emptyText, showDisks = false
               )}
               <button type="button" className="archive-chip" onClick={() => setChosen(new Set(sorted.map((v) => v.sha256)))}>Todos</button>
               <button type="button" className="archive-chip" onClick={() => setChosen(new Set())}>Ninguno</button>
+              {onKeep && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={!selected.length || isRunning}
+                  onClick={() => onKeep(selected.map((v) => v.sha256))}
+                  title="Ya son los que quieres: no se reducen y no se vuelven a ofrecer"
+                >
+                  Dejar {selected.length.toLocaleString()} como {selected.length === 1 ? 'está' : 'están'}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-primary"

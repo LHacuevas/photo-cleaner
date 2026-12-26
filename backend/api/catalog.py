@@ -671,6 +671,35 @@ def decide_project_video(request: ProjectDecideRequest, db: Session = Depends(ge
     return {"sha256": row.original_sha256, "status": row.status}
 
 
+class ProjectKeepRequest(BaseModel):
+    folder_id: int
+    shas: list[str]
+
+
+@router.post("/project/videos/keep")
+def keep_project_videos(request: ProjectKeepRequest, db: Session = Depends(get_db)):
+    """Leave these candidates as they are, without reducing them: they are not offered again"""
+    try:
+        return {"kept": project_videos.keep_as_is(db, request.folder_id, request.shas)}
+    except CatalogError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+class ProjectOfferRequest(BaseModel):
+    folder_id: int
+    sha256: str
+
+
+@router.post("/project/videos/offer-again")
+def offer_project_video_again(request: ProjectOfferRequest, db: Session = Depends(get_db)):
+    """Take back `keep` (or the choice of the original)"""
+    try:
+        project_videos.offer_again(db, request.folder_id, request.sha256)
+    except CatalogError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"sha256": request.sha256}
+
+
 class RepairRequest(BaseModel):
     disk: str            # the disk with the broken files
     source: str          # the disk the good copies are taken from

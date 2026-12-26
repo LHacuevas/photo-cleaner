@@ -117,6 +117,43 @@ def test_keeping_the_original_or_neither(db, project):
 
 
 @needs_ffmpeg
+def test_a_video_left_as_it_is_is_not_offered_again_until_asked(client, db, project, monkeypatch):
+    root, folder_id, _, _ = project
+    one = sha(root / "VID_1.mp4")
+    body = {"folder_id": folder_id, "sha256": one}
+
+    def offered():
+        return [v["sha256"] for v in client.get(f"/api/catalog/project/{folder_id}/videos/candidates").json()["videos"]]
+
+    # Also one that could not be reduced
+    db.add(VideoReduction(original_sha256=one, status="failed", error="x", folder_id=folder_id, rel_path="VID_1.mp4"))
+    db.commit()
+    assert offered() == [one]
+    keep = client.post("/api/catalog/project/videos/keep", json={"folder_id": folder_id, "shas": [one, "0" * 64]})
+    assert keep.json() == {"kept": 1}
+    assert offered() == [] and project_videos.reduce_videos(db, folder_id, [one])["pending"] == 0
+    seen = client.get(f"/api/catalog/project/{folder_id}/videos").json()
+    assert [v["rel_path"] for v in seen["kept"]] == ["VID_1.mp4"]
+    assert seen["pending"] == [] and seen["failed"] == []
+    assert sha(root / "VID_1.mp4") == one == sha(root / "otra" / "copia.mp4")
+
+    # Sent as it is
+    result = project_backup.send_project(db, folder_id, [("Disco A", "Movil")])
+    assert result["error_count"] == 0 and copies_on(db, "Disco A")["Movil/VID_1.mp4"].sha256 == one
+
+    assert client.post("/api/catalog/project/videos/offer-again", json=body).status_code == 200
+    assert offered() == [one]
+    assert client.get(f"/api/catalog/project/{folder_id}/videos").json()["kept"] == []
+    assert client.post("/api/catalog/project/videos/offer-again", json=body).status_code == 400
+
+    # Not while videos are being reduced
+    with project_videos._reduce_lock:
+        assert client.post("/api/catalog/project/videos/keep",
+                           json={"folder_id": folder_id, "shas": [one]}).status_code == 400
+    assert offered() == [one]
+
+
+@needs_ffmpeg
 def test_if_the_copy_fails_the_original_goes_back(db, project, monkeypatch):
     root, folder_id, _, _ = project
     original_sha = sha(root / "VID_1.mp4")

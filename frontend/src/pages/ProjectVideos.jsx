@@ -69,6 +69,26 @@ function ProjectVideos() {
     }
   };
 
+  const keepAsIs = async (shas) => {
+    try {
+      await catalogAPI.keepProjectVideos(Number(folderId), shas);
+      setFound((current) => current && current.filter((v) => !shas.includes(v.sha256)));
+      loadOverview();
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'No se puede guardar la elección'));
+    }
+  };
+  const offerAgain = async (sha) => {
+    try {
+      await catalogAPI.offerProjectVideoAgain(Number(folderId), sha);
+      decided.current.delete(sha);   // it may be reduced, and reviewed, in this same visit
+      loadOverview();
+      find();
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'No se puede volver a ofrecer el vídeo'));
+    }
+  };
+
   const decide = (video, keep) => catalogAPI.decideProjectVideo(Number(folderId), video.original_sha256, keep);
   const acceptAll = async (pending) => {
     const accepted = [];
@@ -125,10 +145,24 @@ function ProjectVideos() {
           <h2><span className="videos-step">1</span> Vídeos pesados del proyecto</h2>
           <p className="archive-muted">
             Se reducen en este PC (H.265 con la gráfica Intel). El proyecto no cambia hasta que elijas, vídeo a vídeo.
+            Si alguno ya es el que quieres, márcalo y déjalo como está: no se te volverá a ofrecer.
           </p>
           {!found && !error && !task.isRunning && <p className="archive-muted">Leyendo los vídeos…</p>}
-          <HeavyVideos found={found} task={task} onStart={start} emptyText="En este proyecto no quedan vídeos por reducir." />
+          <HeavyVideos found={found} task={task} onStart={start} onKeep={keepAsIs} emptyText="En este proyecto no quedan vídeos por reducir." />
           {found && notOffered && <p className="archive-muted">No se ofrecen: {notOffered}.</p>}
+          {overview?.kept.length > 0 && (
+            <details className="videos-kept">
+              <summary className="archive-muted">{videos(overview.kept.length)} que has dejado como {overview.kept.length === 1 ? 'está' : 'están'}</summary>
+              {overview.kept.map((v) => (
+                <div key={v.original_sha256} className="archive-muted">
+                  {v.rel_path} · {formatFileSize(v.original_size)}{' '}
+                  <button type="button" className="archive-chip" disabled={task.isRunning} onClick={() => offerAgain(v.original_sha256)}>
+                    Volver a ofrecerlo
+                  </button>
+                </div>
+              ))}
+            </details>
+          )}
         </section>
 
         {overview && (

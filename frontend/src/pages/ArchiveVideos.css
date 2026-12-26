@@ -25,6 +25,14 @@
   font-size: 0.85rem;
 }
 
+.videos-kept {
+  margin-top: 0.5rem;
+}
+
+.videos-kept > div {
+  margin-top: 0.35rem;
+}
+
 .videos-path {
   flex: 1;
   min-width: 260px;
