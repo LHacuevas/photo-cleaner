@@ -7,7 +7,7 @@ import './CatalogPhotoCompare.css';
 
 // One side of the comparison: the full photo when its disk is connected, else the central thumbnail.
 // Mounted again (key) for every photo, so the fallbacks start over.
-function Side({ title, volume, connected, path, sha256, size, emptyText }) {
+export function Side({ title, volume, connected, path, sha256, size, emptyText }) {
   const [failed, setFailed] = useState(false);
   const [useThumb, setUseThumb] = useState(!connected);
 

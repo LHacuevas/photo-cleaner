@@ -135,6 +135,12 @@ export const catalogAPI = {
   projectRun: (folderId, targets) => api.post('/catalog/project/run', { folder_id: folderId, targets }),
   // What was discarded in the project after sending it: to the trash of these connected disks too (background task)
   projectDiscard: (folderId, targets) => api.post('/catalog/project/discard', { folder_id: folderId, targets }),
+  // What the disks already have of the project, to take it out of the project (background tasks). Not a discard:
+  // the disks keep it. paths: inside the project; to restore, null is everything taken out
+  projectInBackup: (folderId) => api.post('/catalog/project/in-backup', { folder_id: folderId }),
+  removeInBackup: (folderId, paths) => api.post('/catalog/project/in-backup/remove', { folder_id: folderId, paths }),
+  restoreInBackup: (folderId, paths = null) =>
+    api.post('/catalog/project/in-backup/restore', { folder_id: folderId, paths }),
   // Repair the empty or damaged files of `disk` with the good copies `source` has
   repairPlan: (disk, source, path, setAside = false, kind = undefined) =>
     api.post('/catalog/repair/plan', { disk, source, path, set_aside: setAside, kind }),
@@ -209,6 +215,8 @@ export const catalogImages = {
   thumb: (sha256) => `${API_BASE_URL}/catalog/thumb/${sha256}`,
   original: (volume, path) =>
     `${API_BASE_URL}/catalog/original?${new URLSearchParams({ volume, path }).toString()}`,
+  projectFile: (folderId, path) =>
+    `${API_BASE_URL}/catalog/project/${folderId}/file?${new URLSearchParams({ path }).toString()}`,
   projectVideo: (folderId, sha256) => `${API_BASE_URL}/catalog/project/${folderId}/videos/original/${sha256}`,
   // The reduced version (on the PC) of the video whose content is `sha256`
   reducedVideo: (sha256) => `${API_BASE_URL}/catalog/videos/reduced/${sha256}`,

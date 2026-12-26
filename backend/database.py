@@ -42,6 +42,9 @@ class Photo(Base):
     # Status
     is_favorite = Column(Boolean, default=False, index=True)
     is_deleted = Column(Boolean, default=False, index=True)
+    # Deleted only because the backup disks already have it (utils/project_in_backup.py): it is not unwanted,
+    # so it must never be offered to be discarded on the disks too
+    in_backup = Column(Boolean, nullable=False, default=False, server_default="0")
     
     # Hashes for duplicate detection
     phash = Column(String, index=True)  # Perceptual hash

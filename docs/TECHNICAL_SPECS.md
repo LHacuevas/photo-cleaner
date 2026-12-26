@@ -97,7 +97,7 @@ Las fechas se guardan como `datetime` UTC *naive* (`utcnow()`).
 | --- | --- |
 | Identidad | `id` PK; `filename` (no nulo, índice): **ruta relativa a la carpeta** con `/` (p. ej. `2024/img.jpg`); `filepath` (único, no nulo): ruta absoluta actual del original (cambia al borrar y al restaurar); `folder_id` FK → `folders.id` |
 | Archivo | `size` (bytes), `width`, `height` (tal como se muestra, con la orientación aplicada), `format` (`JPEG`, `PNG`, `HEIF`… o la extensión en mayúsculas para RAW) |
-| Estado | `is_favorite`, `is_deleted` (ambos con índice, por defecto `False`) |
+| Estado | `is_favorite`, `is_deleted` (ambos con índice, por defecto `False`); `in_backup`: borrada solo porque los discos de backup ya la tienen, así que `project_backup.find_discards` no la cuenta como descartada (la pone `utils/project_in_backup.py`; `move_photo_variants` la quita) |
 | Hashes | `phash`, `dhash`: 16 caracteres hexadecimales (64 bits), con índice. `phash IS NULL` significa «pendiente de análisis». |
 | EXIF | `date_taken` (índice), `camera_make`, `camera_model`, `lens_model`, `iso`, `aperture`, `shutter_speed` (texto `n/d`), `focal_length` |
 | GPS | `gps_latitude`, `gps_longitude`, `gps_altitude` |

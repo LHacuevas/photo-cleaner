@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CheckCircle2, Film, HardDriveUpload, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Columns, Film, HardDriveUpload, Trash2, X } from 'lucide-react';
 import { apiErrorMessage, catalogAPI } from '../services/api';
 import useBackgroundTask from '../hooks/useBackgroundTask';
 import { diskState, projectState } from '../utils/backupState';
@@ -181,6 +181,32 @@ function HeavyVideosNotice({ folderId, onClose }) {
         onClick={() => (pathname === page ? onClose() : navigate(page))}
       >
         <Film size={16} /> {videos.heavy.length > 0 ? 'Reducir los vídeos' : 'Elegir los vídeos'}
+      </button>
+    </div>
+  );
+}
+
+// What some disk already has may not be needed in the project: to be looked at beside its copy
+function AlreadyThere({ folderId, coverage, onClose }) {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const there = coverage.one + coverage.two_or_more;
+  if (there === 0) {
+    return null;
+  }
+  const page = `/in-backup/${folderId}`;
+  return (
+    <div className="dialog-plan">
+      <span>
+        {there.toLocaleString()} {there === 1 ? 'archivo del proyecto ya está' : 'archivos del proyecto ya están'} en
+        algún disco de backup. Puedes ver cada uno al lado de su copia y quitar del proyecto los que no necesites.
+      </span>
+      <button
+        type="button"
+        className="btn btn-secondary dialog-discard"
+        onClick={() => (pathname === page ? onClose() : navigate(page))}
+      >
+        <Columns size={16} /> Revisar los que ya están
       </button>
     </div>
   );
@@ -385,6 +411,7 @@ function ProjectBackupDialog({ folderId, name, onClose }) {
               <span className="archive-muted">Leyendo el proyecto y comparándolo con los discos… {check.progress}%</span>
             </div>
           )}
+          {plan && !started && !busy && <AlreadyThere folderId={folderId} coverage={plan.coverage} onClose={onClose} />}
           {plan?.favorites > 0 && !started && (
             <p className="archive-muted">
               Sus {plan.favorites.toLocaleString()} favoritas también serán favoritas en el archivo.

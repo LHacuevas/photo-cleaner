@@ -520,6 +520,20 @@ Cuando has terminado de revisar una carpeta del PC (descartes, duplicados, favor
   - **Hazlo antes de borrar el proyecto del PC o de vaciar `cancellate/`**: las descartadas se reconocen por su contenido, y sin esos archivos no se sabe cuáles son. Tampoco se reconoce una foto que giraste después de enviarla.
   - **Si recuperas en el PC una foto que ya descartaste en los discos**, no se vuelve a enviar: sácala antes de `_papelera\` a mano, vuelve a escanear el disco y quítale la marca de descartada en el archivo.
 
+### Quitar de un proyecto lo que ya está en los backups
+
+Si parte de un proyecto nuevo ya estaba en los discos de backup, puedes verla y sacarla del proyecto. En **Enviar a los backups**, pulsa **Revisar los que ya están**.
+
+1. **Mira los archivos**, agrupados por la carpeta del backup donde están. Haz clic en uno para verlo **al lado de su copia**, con su ruta y los discos que lo tienen. Se compara el contenido, no el nombre: si dice «contenido idéntico, byte a byte», es el mismo archivo.
+2. **Marca los que quieras quitar**: con la casilla, con **Marcar estos…** (la carpeta entera) o, en la comparación, con **X** (quitar) y **C** (conservar), que pasan al siguiente. Las flechas pasan sin decidir.
+3. **Quitar**. Antes de mover cada archivo se vuelve a comprobar que algún disco lo tiene.
+
+- **Las copias de los discos no se tocan.** No es lo mismo que descartar una foto en la galería: las que quitas aquí nunca se ofrecen para descartarlas también en los discos.
+- **Van a `cancellate/`** del proyecto (los vídeos y demás archivos, a `cancellate\_ya_en_backup\`). **Deshacer** o **Devolver todos al proyecto** los pone donde estaban. El espacio se libera al borrarlos de ahí a mano.
+- **Avisa** si un archivo está solo en un disco, si sus discos no están conectados (se fía del último escaneo) o si allí está la versión reducida.
+- **Las Live Photos** solo se ofrecen si la foto y su vídeo están en el backup, porque se quitan juntos. Las ediciones del iPhone (`.AAE`) van con su foto.
+- **Las favoritas** que quites pasan a ser favoritas del archivo.
+
 ### Sincronizar los discos (botón «Sincronizar discos»)
 
 Para que todos los discos de backup tengan lo mismo sin ir carpeta a carpeta. Está en **Catálogo del archivo**, botón **Sincronizar discos**. Hace lo mismo que **Copiar** de «Comparar discos» (mismas reglas: carpeta pareja, copia comprobada, nunca sobrescribe ni borra), pero con los discos enteros y todos a la vez.

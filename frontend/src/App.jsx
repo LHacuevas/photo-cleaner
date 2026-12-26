@@ -4,6 +4,7 @@ import Home from './pages/Home';
 import Gallery from './pages/Gallery';
 import Compare from './pages/Compare';
 import ProjectVideos from './pages/ProjectVideos';
+import ProjectInBackup from './pages/ProjectInBackup';
 import Archive from './pages/Archive';
 import ArchiveCompare from './pages/ArchiveCompare';
 import ArchiveVideos from './pages/ArchiveVideos';
@@ -32,6 +33,7 @@ function App() {
               <Route path="/gallery/:folderId" element={<Gallery />} />
               <Route path="/compare/:folderId" element={<Compare />} />
               <Route path="/videos/:folderId" element={<ProjectVideos />} />
+              <Route path="/in-backup/:folderId" element={<ProjectInBackup />} />
               <Route path="/archive" element={<Archive />} />
               <Route path="/archive/compare" element={<ArchiveCompare />} />
               <Route path="/archive/videos" element={<ArchiveVideos />} />

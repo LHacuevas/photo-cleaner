@@ -130,6 +130,7 @@ def move_photo_variants(photo: Photo, target_deleted: bool):
         raise
 
     photo.is_deleted = target_deleted
+    photo.in_backup = False   # deleted by the user, unless utils/project_in_backup.py says otherwise after this
     refresh_photo_file_state(photo)
 
 

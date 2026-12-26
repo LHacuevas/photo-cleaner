@@ -17,7 +17,8 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database import VideoReduction, Volume, get_db
-from utils import catalog_album, catalog_cleanup, photo_reduce, photo_rescue, project_backup, project_videos, video_reduce
+from utils import (catalog_album, catalog_cleanup, photo_reduce, photo_rescue, project_backup, project_in_backup,
+                   project_videos, video_reduce)
 from utils.catalog import (BOTH, CatalogError, check_kind, connected_roots, ensure_video_thumbnail, folder_comparison,
                            folder_tree, normalize_folder, open_in_explorer, original_path, set_folder_review, thumb_path, volume_statuses)
 
@@ -552,6 +553,57 @@ def project_discard(request: ProjectBackupRequest):
 
     return _enqueue_project(request, f"Descartar en los backups lo descartado en el proyecto {request.folder_id}",
                             discard_there)
+
+
+# --- What the backup disks already have of a project, to take it out of the project ---
+
+class ProjectInBackupRequest(BaseModel):
+    folder_id: int
+    paths: Optional[list[str]] = None   # inside the project; to restore, none is all of them
+
+
+def _enqueue_in_backup(name: str, action, *args) -> dict:
+    def run(task=None):
+        from database import SessionLocal
+        session = SessionLocal()
+        try:
+            return action(session, *args, task)
+        finally:
+            session.close()
+
+    return {"task_id": task_queue.enqueue(name, run)}
+
+
+@router.post("/project/in-backup")
+def project_in_backup_find(request: ProjectInBackupRequest):
+    """The files of the project the backup disks already have, each with its copies. In the background; changes nothing."""
+    return _enqueue_in_backup(f"Buscar lo que ya está en los backups del proyecto {request.folder_id}",
+                              project_in_backup.find, request.folder_id)
+
+
+@router.post("/project/in-backup/remove")
+def project_in_backup_remove(request: ProjectInBackupRequest):
+    """Move the chosen ones to the project's `cancellate/`, without discarding them on the disks. In the background."""
+    if not request.paths:
+        raise HTTPException(status_code=400, detail="No has marcado ningún archivo")
+    return _enqueue_in_backup(f"Quitar del proyecto {request.folder_id} lo que ya está en los backups",
+                              project_in_backup.remove, request.folder_id, request.paths)
+
+
+@router.post("/project/in-backup/restore")
+def project_in_backup_restore(request: ProjectInBackupRequest):
+    """Put back in the project what was taken out that way (`paths`, or all of it). In the background."""
+    return _enqueue_in_backup(f"Devolver al proyecto {request.folder_id} lo que se quitó por estar en los backups",
+                              project_in_backup.restore, request.folder_id, request.paths)
+
+
+@router.get("/project/{folder_id}/file")
+def project_file(folder_id: int, path: str, db: Session = Depends(get_db, scope="function")):
+    """A file of the project the gallery does not show (a video)"""
+    try:
+        return FileResponse(project_in_backup.project_file(db, folder_id, path))
+    except CatalogError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 # --- Reducing the videos of a project before sending it ---

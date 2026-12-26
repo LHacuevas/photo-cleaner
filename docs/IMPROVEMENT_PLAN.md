@@ -185,6 +185,10 @@ Pasos:
             proyecto siguen en los discos (`find_discards`, por contenido) y un botón las descarta también allí
             (`POST /api/catalog/project/discard`): marca `assets.discarded` y las mueve a `_papelera/` de los discos
             conectados. Se dejan las idénticas a una que se conserva, las favoritas y las que están en otras carpetas.
+      - [x] Lo que ya está en los discos (2026-12-26): pantalla `/in-backup/:id` (`utils/project_in_backup.py`, `POST
+            /api/catalog/project/in-backup[/remove|/restore]`), con cada archivo al lado de su copia, para quitarlo del
+            proyecto. Va a `cancellate/` marcado con `photos.in_backup` (migración 0014), que lo distingue de un
+            descarte: `find_discards` nunca lo ofrece para quitarlo de los discos. Live Photos solo enteras.
 - [ ] 3. Enlazar el flujo actual (`photos`) con `assets`: cada foto del PC pasa a ser un asset con una copia en el
       volumen «PC». Al reescanear, marcar las copias como `falta` en lugar de olvidar la foto.
 - [ ] 4. `backup.py` registra cada copia en `copies`, escribe el uuid del asset en el EXIF (`ImageUniqueID`) de las

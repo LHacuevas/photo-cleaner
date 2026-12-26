@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from backup import _walk_files as walk_project
@@ -155,8 +155,12 @@ def read_project(db: Session, folder_id: int, task=None) -> Project:
     # Of a repeated file, the one copied is the first: the least buried
     found.sort(key=lambda item: (len(item[0].parts), str(item[0]).lower()))
 
+    # Taken out because the disks already have them: they are not unwanted, nor is the video they share
+    backed_up = {os.path.normcase(os.path.splitext(name)[0]) for (name,) in db.query(Photo.filename).filter(
+        Photo.folder_id == folder.id, Photo.is_deleted.is_(True), Photo.in_backup.is_(True))}
     thrown = {}   # path in cancellate/ -> path inside the project it had
-    for photo in db.query(Photo).filter(Photo.folder_id == folder.id, Photo.is_deleted.is_(True)):
+    for photo in db.query(Photo).filter(Photo.folder_id == folder.id, Photo.is_deleted.is_(True),
+                                        Photo.in_backup.is_(False)):
         path = get_original_path(photo)
         try:
             stat = path.stat()
@@ -166,6 +170,8 @@ def read_project(db: Session, folder_id: int, task=None) -> Project:
         if stat.st_size and path not in thrown:
             thrown[path] = Path(photo.filename).as_posix()
             found.append((path, stat))
+        if os.path.normcase(os.path.splitext(photo.filename)[0]) in backed_up:
+            continue
         video = live_video(path)
         if video is not None and video not in thrown:
             thrown[video] = Path(photo.filename).with_name(video.name).as_posix()
@@ -209,17 +215,17 @@ def _asset_ids(db: Session, contents) -> dict:
     return ids
 
 
-def _copies_by_volume(db: Session, files: list, roots: dict) -> dict:
+def disk_copies(db: Session, files: list, roots: dict):
     """
-    {volume name: {sha256: [paths]}}: where the backup disks have the contents of these project files, as
-    they are or in the reduced version the user chose. On a connected disk, only the files still there.
+    (volume, copy, sha256 of the project file) of every copy the backup disks have of the contents of these
+    project files, as they are or in the reduced version the user chose. On a connected disk, only the
+    files still there.
     """
     ids = _asset_ids(db, files)
     shas_of = {}
     for sha256, asset_id in ids.items():
         shas_of.setdefault(asset_id, []).append(sha256)
     volumes = {v.id: v for v in db.query(Volume).filter(Volume.role != 'trabajo')}
-    result = {v.name: {} for v in volumes.values()}
     asset_ids = sorted(shas_of)
     for start in range(0, len(asset_ids), IN_CHUNK):
         for copy in db.query(Copy).filter(Copy.asset_id.in_(asset_ids[start:start + IN_CHUNK]), Copy.status == OK):
@@ -235,7 +241,14 @@ def _copies_by_volume(db: Session, files: list, roots: dict) -> dict:
                     continue   # deleted by hand since the last scan
             for sha256 in shas_of[copy.asset_id]:
                 if copy.sha256 == sha256 or not is_flagged(copy):
-                    result[volume.name].setdefault(sha256, []).append(copy.rel_path)
+                    yield volume, copy, sha256
+
+
+def _copies_by_volume(db: Session, files: list, roots: dict) -> dict:
+    """{volume name: {sha256: [paths]}} of the copies on every backup disk (see disk_copies)"""
+    result = {name: {} for (name,) in db.query(Volume.name).filter(Volume.role != 'trabajo')}
+    for volume, copy, sha256 in disk_copies(db, files, roots):
+        result[volume.name].setdefault(sha256, []).append(copy.rel_path)
     return result
 
 
@@ -251,12 +264,16 @@ def coverage(project: Project, copies: dict) -> dict:
 
 
 def _kept_in_projects(db: Session, project: Project) -> set:
-    """Contents of the discarded photos that are also in a photo not discarded, of this project or another"""
+    """
+    Contents of the discarded photos that are also in a photo not discarded, of this project or another, or in
+    one taken out of its project because the disks already had it
+    """
     kept = {f.sha256 for f in project.files}
     sizes = sorted({f.size for f in project.discarded})
     for start in range(0, len(sizes), IN_CHUNK):
-        for photo in db.query(Photo).filter(Photo.folder_id != project.folder.id, Photo.is_deleted.is_(False),
-                                            Photo.size.in_(sizes[start:start + IN_CHUNK])):
+        for photo in db.query(Photo).filter(
+                or_(and_(Photo.folder_id != project.folder.id, Photo.is_deleted.is_(False)), Photo.in_backup.is_(True)),
+                Photo.size.in_(sizes[start:start + IN_CHUNK])):
             path = get_original_path(photo)
             try:
                 kept.add(hash_of(path, path.stat()))
