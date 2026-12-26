@@ -338,9 +338,12 @@ def last_checks(db: Session) -> dict:
     for folder in db.query(Folder).filter(Folder.backup_check.isnot(None)):
         check, since = json.loads(folder.backup_check), folder.backup_checked_at
         holders = {name for name, count in check['coverage']['disks'].items() if count}
+        # Finished at the very time of the check: before it. The Windows clock moves in steps, and a
+        # task that ends with a check often has the same time as it
         runs = db.query(CatalogRun.volumes).filter(
             CatalogRun.command.notin_(HARMLESS_RUNS),
-            or_(CatalogRun.started_at >= since, CatalogRun.finished_at >= since))
+            or_(CatalogRun.finished_at > since,
+                and_(CatalogRun.finished_at.is_(None), CatalogRun.started_at >= since)))
         outdated = (check['photos'] != _photos_of(db, folder.id) or not holders <= disks
                     or any(holders & set(json.loads(volumes or '[]')) for (volumes,) in runs))
         checks[folder.id] = {'coverage': check['coverage'], 'discards': check.get('discards'),

@@ -5,14 +5,15 @@ catalog without a scan, never overwriting, and without the discarded photos.
 
 import hashlib
 import shutil
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
 from conftest import make_checkerboard, make_scene, wait_for_task
-from database import Asset, Copy, Folder, Photo, PhotoSimilarGroup, SimilarGroup, Volume
+from database import Asset, Copy, Folder, Photo, PhotoSimilarGroup, SimilarGroup, Volume, utcnow
 from test_catalog import _copy_file, disks, empty_catalog  # noqa: F401 (fixtures)
-from utils import catalog, project_backup
+from utils import catalog, catalog_runs, project_backup
 from utils.catalog import CatalogError, VolumeInfo
 from utils.catalog_runs import finish_run, recent_runs, start_run
 
@@ -109,7 +110,9 @@ def test_each_disk_gets_what_it_lacks_and_the_catalog_knows(db, project):
 def test_never_overwrites_and_recognises_what_was_copied_by_hand(db, project):
     folder, folder_id, disk_a, _ = project
     there = disk_a / "Backup" / "Movil"
-    _copy_file(folder / "dia2" / "IMG_3.jpg", there / "dia2" / "IMG_3.jpg")   # copied outside the app, not scanned
+    # Copied outside the app and not scanned. As the Explorer does, with the date of the original
+    (there / "dia2").mkdir(parents=True)
+    shutil.copy2(folder / "dia2" / "IMG_3.jpg", there / "dia2" / "IMG_3.jpg")
     make_scene(150).save(there / "IMG_1.jpg", quality=92)                     # another photo with the same name
     before = sha(there / "IMG_1.jpg")
     targets = [("Disco A", "\\Backup\\Movil\\")]
@@ -297,3 +300,25 @@ def test_the_card_keeps_the_last_check_until_something_changes(client, db, proje
     result = project_backup.check_projects(db)
     assert any(e.startswith("Movil:") for e in result["errors"])
     assert card(client, folder_id)["coverage"] == now["coverage"]
+
+
+def test_a_run_finished_in_the_same_clock_tick_as_the_check_is_part_of_it(client, db, project, monkeypatch):
+    """The Windows clock moves in steps: a task and the check it ends with can have the same time"""
+    _, folder_id, _, _ = project
+    project_backup.send_project(db, folder_id, BOTH)
+    now = utcnow() + timedelta(minutes=1)
+    for module in (catalog_runs, project_backup):
+        monkeypatch.setattr(module, 'utcnow', lambda: now)
+
+    finish_run(db, start_run(db, "descartar", ["Disco A"]), "ok")
+    project_backup.preview(db, folder_id, [])
+    assert not card(client, folder_id)["outdated"]
+
+    # Still running after the check: its disk may lose files
+    run = start_run(db, "descartar", ["Disco A"])
+    assert card(client, folder_id)["outdated"]
+    now += timedelta(milliseconds=1)
+    finish_run(db, run, "ok")
+    assert card(client, folder_id)["outdated"]
+    project_backup.preview(db, folder_id, [])
+    assert not card(client, folder_id)["outdated"]
